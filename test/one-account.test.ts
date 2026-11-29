@@ -123,7 +123,9 @@ describe("the setup link's page", () => {
     expect(r.status).toBe(200);
     const body = (await r.json()) as { code: string; link: string; qr: string };
     expect(body.code).toBe(code);
-    expect(body.link).toBe(`tessh://join?server=${encodeURIComponent(BASE)}&code=${code}`);
+    // The apps (JoinLink) only take letters and digits: a dash makes them ignore the whole link.
+    expect(body.link).toBe(`tessh://join?server=${encodeURIComponent(BASE)}&code=${code.replace("-", "")}`);
+    expect(new URL(body.link).searchParams.get("code")).toMatch(/^[A-Za-z0-9]{4,32}$/);
     expect(body.qr.startsWith("<svg")).toBe(true);
   });
 

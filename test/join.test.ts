@@ -19,7 +19,8 @@ describe("invite page", () => {
     const html = await res.text();
     expect(html).toContain("You're invited to Holmes Lab");
     expect(html).toContain("The owner invited you to keep your SSH hosts and keys on this server, encrypted on your devices.");
-    expect(html).toContain(`href="tessh://join?server=https%3A%2F%2Fkeys.test&amp;code=${code}"`);
+    // The apps (JoinLink) only take letters and digits: a dash makes them ignore the whole link.
+    expect(html).toContain(`href="tessh://join?server=https%3A%2F%2Fkeys.test&amp;code=${code.replace("-", "")}"`);
     expect(html).toContain(">Open in Tessh<");
     expect(html).toContain(`href="https://tessh.dev/download"`);
     expect(html).toContain(`Or in the app: Self-hosted › <span class="mono">keys.test</span> · code <span class="mono">${code}</span>`);
