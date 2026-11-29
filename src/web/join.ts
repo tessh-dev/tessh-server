@@ -38,7 +38,8 @@ function render(env: Env, body: string): string {
 function valid(req: Request, env: Env, code: string): string {
   const origin = originFor(req, env);
   const host = new URL(origin).host;
-  const link = `tessh://join?server=${encodeURIComponent(origin)}&code=${encodeURIComponent(code)}`;
+  // No dash in the app link: apps up to 1.2 refuse a code with one and ignore the whole link.
+  const link = `tessh://join?server=${encodeURIComponent(origin)}&code=${encodeURIComponent(code.replace(/-/g, ""))}`;
   return render(
     env,
     `<section class="ocard invite">

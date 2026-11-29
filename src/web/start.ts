@@ -83,7 +83,8 @@ async function check(req: Request, env: Env): Promise<Response> {
   checkSetupCode(env, code, clientIP(req));
   const origin = originFor(req, env);
   const shown = display(code);
-  const link = `tessh://join?server=${encodeURIComponent(origin)}&code=${encodeURIComponent(shown)}`;
+  // No dash in the app link: apps up to 1.2 refuse a code with one and ignore the whole link.
+  const link = `tessh://join?server=${encodeURIComponent(origin)}&code=${encodeURIComponent(shown.replace(/-/g, ""))}`;
   return json({ code: shown, link, qr: qrSVG(link) });
 }
 
