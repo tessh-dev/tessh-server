@@ -49,7 +49,7 @@ describe("setup code", () => {
     const code = issueSetupCode(env);
     for (let i = 0; i < 5; i++) expect(failure(() => checkSetupCode(env, "AAAA-AAAA", "1.1.1.1")).status).toBe(401);
     const e = failure(() => checkSetupCode(env, "AAAA-AAAA", "1.1.1.1"));
-    expect([e.status, e.code]).toEqual([429, "too_many_attempts"]);
+    expect([e.status, e.code]).toEqual([429, "rate_limited"]);
     expect(failure(() => checkSetupCode(env, code, "1.1.1.1")).status).toBe(429);
     expect(failure(() => checkSetupCode(env, "AAAA-AAAA", "2.2.2.2")).status).toBe(401);
     expect(() => checkSetupCode(env, code, "2.2.2.2")).not.toThrow();
@@ -60,7 +60,7 @@ describe("setup code", () => {
     const code = issueSetupCode(env, 0);
     for (let i = 0; i < 50; i++) expect(failure(() => checkSetupCode(env, "AAAA-AAAA", `10.0.${i}.1`, 1000)).status).toBe(401);
     const e = failure(() => checkSetupCode(env, "AAAA-AAAA", "9.9.9.9", 1000));
-    expect([e.status, e.code]).toEqual([429, "too_many_attempts"]);
+    expect([e.status, e.code]).toEqual([429, "rate_limited"]);
     expect(failure(() => checkSetupCode(env, code, "8.8.8.8", 1000)).status).toBe(429);
     expect(() => checkSetupCode(env, code, "8.8.8.8", 1000 + 15 * 60 * 1000 + 1)).not.toThrow();
   });
@@ -88,19 +88,25 @@ describe("setup code", () => {
     expect(() => checkSetupCode(env, code, "1.1.1.1", DAY - 1)).not.toThrow();
     const e = failure(() => checkSetupCode(env, code, "1.1.1.1", DAY + 1));
     expect([e.status, e.code]).toEqual([401, "setup_code_wrong"]);
-    expect(e.message).toBe("That code has expired. Restart the server for a new one.");
+    expect(e.message).toBe("This setup code has expired. Restart the server for a new one.");
   });
 
   it("refuses when no code was issued", () => {
     expect(failure(() => checkSetupCode(unsetEnv(), "AAAA-AAAA", "1.1.1.1")).code).toBe("setup_code_wrong");
   });
 
-  it("logs the lines the owner needs", () => {
-    expect(setupLogLines("ABCD-2345")).toEqual([
-      "Not set up yet. Open this to finish setup (works for 24 hours):",
-      "  http://<this machine>:8080/setup    or https://your.domain/setup",
-      "  Setup code  ABCD-2345",
+  it("logs the setup link (code after #) and the code to type", () => {
+    expect(setupLogLines("ABCD-2345", "https://sync.example.com")).toEqual([
+      "",
+      "  Set up your Tessh server (works once, for 24 hours):",
+      "    https://sync.example.com/start#ABCD2345",
+      "  Or type this code in the Tessh app:  ABCD-2345",
+      "",
     ]);
+    const local = setupLogLines("ABCD-2345", null, 9000, "owner");
+    expect(local[1]).toContain("Owner reset");
+    expect(local[2]).toBe("    http://localhost:9000/start#ABCD2345");
+    expect(local[3]).toContain("instead of localhost:9000");
   });
 });
 
@@ -114,9 +120,11 @@ describe("not-set-up gate", () => {
     expect(await res.json()).toMatchObject({ error: "not_set_up", message: "This server isn't set up yet" });
   });
 
-  it("redirects HTML pages to /setup", async () => {
-    const res = await get(unsetEnv(), "/alice", { accept: "text/html" });
-    expect([res.status, res.headers.get("location")]).toEqual([302, "/setup"]);
+  it("redirects HTML pages, and the old /setup, to /start", async () => {
+    for (const path of ["/alice", "/admin", "/setup"]) {
+      const res = await get(unsetEnv(), path, { accept: "text/html" });
+      expect([res.status, res.headers.get("location")], path).toEqual([302, "/start"]);
+    }
   });
 
   it("answers anything else with 503 text", async () => {
@@ -125,17 +133,20 @@ describe("not-set-up gate", () => {
     expect(res.headers.get("content-type")).toContain("text/plain");
   });
 
-  it("lets health, server info, /setup and /_/ through", async () => {
+  it("lets health, server info, prelogin, register, /start and /_/ through", async () => {
     const env = unsetEnv();
+    issueSetupCode(env);
     expect((await get(env, "/v1/health")).status).toBe(200);
     const info = await get(env, "/v1/server");
     expect(info.status).toBe(200);
-    expect((await info.json()) as { setUp: boolean }).toMatchObject({ setUp: false });
-    const setup = await get(env, "/setup", { accept: "text/html" });
-    expect(setup.status).toBe(200);
-    expect(await setup.text()).toContain("Set up your server");
+    expect((await info.json()) as { setUp: boolean }).toMatchObject({ setUp: true, setupCode: true });
+    const start = await get(env, "/start", { accept: "text/html" });
+    expect(start.status).toBe(200);
+    expect(await start.text()).toContain("Set up your server");
     expect((await get(env, "/_/tessh.css")).status).toBe(200);
-    expect((await get(env, "/setup/code", { accept: "text/html" })).status).toBe(404);
+    expect((await get(env, "/_/start.js")).status).toBe(200);
+    const pre = await handle(new Request("https://keys.test/v1/prelogin", { method: "POST", body: JSON.stringify({ email: "a@b.co" }) }), env);
+    expect(pre.status).toBe(200);
   });
 
   it("is inactive once set up", async () => {

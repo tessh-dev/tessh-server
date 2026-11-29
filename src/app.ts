@@ -69,11 +69,11 @@ export async function start(processEnv: NodeJS.ProcessEnv = process.env, log: (m
     `Tessh server ${env.VERSION} listening on ${config.bind}:${config.port} (${settings.publicURL ? `public URL ${settings.publicURL}` : "public URL from each request"}, sign-ups: ${settings.signups})`,
   );
   if (!settings.setupDone) {
-    for (const line of setupLogLines(issueSetupCode(env))) log(line);
-    // Setup is not finished, so there is no owner login to reset yet.
+    for (const line of setupLogLines(issueSetupCode(env), settings.publicURL, config.port)) log(line);
+    // Setup is not finished, so there is no owner to reset yet.
     if (settings.resetOwnerRequested) saveSetting(env, "reset_owner_requested", "0");
   } else if (settings.resetOwnerRequested) {
-    for (const line of setupLogLines(issueSetupCode(env, Date.now(), "owner"), "owner")) log(line);
+    for (const line of setupLogLines(issueSetupCode(env, Date.now(), "owner"), settings.publicURL, config.port, "owner")) log(line);
     saveSetting(env, "reset_owner_requested", "0");
   }
 

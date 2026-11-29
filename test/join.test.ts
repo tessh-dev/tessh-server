@@ -38,11 +38,12 @@ describe("invite page", () => {
 
   it("says the same thing for used, cancelled, expired and unknown codes, without echoing the code", async () => {
     const env = makeEnv();
-    const used = createInvite(env, { label: "a", days: 7, origin: "x" }).code;
+    const stored = (c: string) => c.replace("-", "");
+    const used = stored(createInvite(env, { label: "a", days: 7, origin: "x" }).code);
     env.DB.prepare("UPDATE invites SET used_at = ? WHERE code = ?").bind(new Date().toISOString(), used).execSync();
-    const old = createInvite(env, { label: "b", days: 7, origin: "x" }).code;
+    const old = stored(createInvite(env, { label: "b", days: 7, origin: "x" }).code);
     env.DB.prepare("UPDATE invites SET expires_at = '2020-01-01T00:00:00.000Z' WHERE code = ?").bind(old).execSync();
-    const gone = createInvite(env, { label: "c", days: 7, origin: "x" }).code;
+    const gone = stored(createInvite(env, { label: "c", days: 7, origin: "x" }).code);
     env.DB.prepare("UPDATE invites SET cancelled_at = ? WHERE code = ?").bind(new Date().toISOString(), gone).execSync();
     for (const code of [used, old, gone, "nope12", "bad%20code"]) {
       const res = await get(env, `/join/${code}`);
@@ -66,7 +67,7 @@ describe("invite page", () => {
     expect((await get(env, "/join/abc123", "HEAD")).status).toBe(200);
     const unset = makeEnv({ SETTINGS: { ...loadSettings(freshDB(), {}), setupDone: false } });
     const res = await handle(new Request("https://keys.test/join/abc123", { headers: { accept: "text/html" } }), unset);
-    expect([res.status, res.headers.get("location")]).toEqual([302, "/setup"]);
+    expect([res.status, res.headers.get("location")]).toEqual([302, "/start"]);
   });
 
   it("wrong codes count against the sign-up limit: 10 per address, then 429 even for a live code", async () => {

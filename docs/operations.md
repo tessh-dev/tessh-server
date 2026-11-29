@@ -27,15 +27,15 @@ To restore, stop the server, put `tessh.db` (or a downloaded backup renamed to `
 
 ## Configuration
 
-Nothing here is required: setup asks for the name, address and sign-up mode in the browser, and you can
-change them later in the panel. Set one of these in the compose file only to fix it. A setting fixed this
+Nothing here is required: a new server takes its name and address from the one the app used to set it up,
+starts as just you, and you can change all of it later in the panel. Set one of these in the compose file only to fix it. A setting fixed this
 way is locked in the panel.
 
 | Variable | Default | Description |
 |---|---|---|
 | `PUBLIC_URL` | (optional) | The public origin of the server, e.g. `https://sync.example.com`. No path. Key page links and install commands use it. |
 | `SERVER_NAME` | `Tessh` | Name shown on the home page and in the apps. |
-| `SIGNUPS` | `invite` | `open`: anyone can create an account. `invite`: only people with an invite link. `closed`: no new accounts. |
+| `SIGNUPS` | `closed` once set up | `open`: anyone can create an account. `invite`: only people with an invite link. `closed`: just the owner. |
 | `UPDATE_CHECK` | `true` | `false` turns off the daily check for a newer release. This check is the only call the server makes to another site: it asks GitHub for the latest release number and sends nothing about you. |
 | `PORT` | `8080` | Port to listen on. |
 | `BIND` | `0.0.0.0` | Address to listen on. |

@@ -43,29 +43,52 @@ export function issueSetupCode(env: Env, now = Date.now(), scope: "full" | "owne
   return `${raw.slice(0, 4)}-${raw.slice(4)}`;
 }
 
+const tooMany = (since: number, now: number) =>
+  new HttpError("rate_limited", 429, "Too many wrong codes. Try again in 15 minutes.", undefined, {
+    "retry-after": String(Math.max(1, Math.ceil((WINDOW_MS - (now - since)) / 1000))),
+  });
+
+/** Whether `input` is the live setup code (any case, dashes and spaces ignored). No limit: callers count failures. */
+export function matchSetupCode(env: Env, input: string, now = Date.now()): "ok" | "expired" | "no" {
+  const setup = env.SETUP;
+  if (!setup) return "no";
+  const ok = timingSafeEqual(hashOf(normalise(input)), setup.hash);
+  if (!ok) return "no";
+  return now > setup.expiresAt ? "expired" : "ok";
+}
+
 /** Throws unless `input` is the live setup code. Five wrong tries from one IP lock it out for 15 minutes. */
 export function checkSetupCode(env: Env, input: string, ip: string, now = Date.now()): void {
   prune(now);
   const a = attempts.get(ip);
-  if (global.count >= MAX_WRONG_ALL || (a && a.count >= MAX_WRONG)) throw new HttpError("too_many_attempts", 429, "Too many wrong codes. Try again in 15 minutes.");
-
-  const setup = env.SETUP;
-  if (setup && now > setup.expiresAt) throw new HttpError("setup_code_wrong", 401, "That code has expired. Restart the server for a new one.");
-  if (setup && timingSafeEqual(hashOf(normalise(input)), setup.hash)) {
+  if (a && a.count >= MAX_WRONG) throw tooMany(a.since, now);
+  if (global.count >= MAX_WRONG_ALL) throw tooMany(global.since, now);
+  const m = matchSetupCode(env, input, now);
+  if (m === "expired") throw new HttpError("setup_code_wrong", 401, "This setup code has expired. Restart the server for a new one.");
+  if (m === "ok") {
     attempts.delete(ip);
     return;
   }
   global.count++;
   attempts.set(ip, a ? { count: a.count + 1, since: a.since } : { count: 1, since: now });
-  throw new HttpError("setup_code_wrong", 401, "That code isn't right.");
+  throw new HttpError("setup_code_wrong", 401, "That code isn't right. It's in the server's log, next to the setup link.");
 }
 
-export function setupLogLines(code: string, scope: "full" | "owner" = "full"): string[] {
+/** `HK7PM4TR` from `HK7P-M4TR`: the form the setup link carries. */
+export const compactCode = (code: string): string => normalise(code);
+
+/**
+ * What the log shows: the setup link (with the code after `#`, so it never reaches a proxy's access log) and the
+ * code to type in the app. Without a known public address the link uses this machine's port.
+ */
+export function setupLogLines(code: string, origin: string | null, port = 8080, scope: "full" | "owner" = "full"): string[] {
+  const base = origin ?? `http://localhost:${port}`;
   return [
-    scope === "owner"
-      ? "Owner login reset. Open this to set a new one (works for 24 hours):"
-      : "Not set up yet. Open this to finish setup (works for 24 hours):",
-    "  http://<this machine>:8080/setup    or https://your.domain/setup",
-    `  Setup code  ${code}`,
+    "",
+    scope === "owner" ? "  Owner reset. Make a new owner account (works once, for 24 hours):" : "  Set up your Tessh server (works once, for 24 hours):",
+    `    ${base}/start#${compactCode(code)}`,
+    ...(origin ? [] : [`    (from another device, use this server's address instead of localhost:${port})`]),
+    `  Or type this code in the Tessh app:  ${code}`,
+    "",
   ];
 }

@@ -137,13 +137,13 @@ describe("sign-ups", () => {
   it("createInvite makes a code from the alphabet with a join link and expiry", () => {
     const s = server("invite");
     const a = createInvite(s.env, { label: "Bob", days: 7, origin: "https://keys.test" });
-    expect(a.code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789]{6}$/);
+    expect(a.code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/);
     expect(a.url).toBe(`https://keys.test/join/${a.code}`);
-    const row = s.env.DB.prepare("SELECT kind, expires_at FROM invites WHERE code = ?").bind(a.code).execSync<{ kind: string; expires_at: string }>().results[0];
+    const row = s.env.DB.prepare("SELECT kind, expires_at FROM invites WHERE code = ?").bind(a.code.replace("-", "")).execSync<{ kind: string; expires_at: string }>().results[0];
     expect(row.kind).toBe("member");
     expect(Date.parse(row.expires_at) - Date.now()).toBeGreaterThan(6.9 * 86_400_000);
     const b = createInvite(s.env, { label: "Never", days: null, kind: "owner", origin: "https://keys.test" });
-    expect(s.env.DB.prepare("SELECT kind, expires_at FROM invites WHERE code = ?").bind(b.code).execSync().results[0]).toEqual({ kind: "owner", expires_at: null });
+    expect(s.env.DB.prepare("SELECT kind, expires_at FROM invites WHERE code = ?").bind(b.code.replace("-", "")).execSync().results[0]).toEqual({ kind: "owner", expires_at: null });
   });
 
   it("listInvites: waiting, used with who joined; cancelled and expired are hidden", async () => {
@@ -197,7 +197,7 @@ describe("sign-ups", () => {
     for (let i = 0; i < 10; i++) expect(await err(await s.register(`x${i}@example.com`, `bad${i}`, "4.4.4.4"))).toBe("invite_invalid");
     const r = await s.register("y@example.com", "good", "4.4.4.4");
     expect(r.status).toBe(429);
-    expect(await err(r)).toBe("too_many_attempts");
+    expect(await err(r)).toBe("rate_limited");
     // The same /64 shares the bucket; other addresses still get in.
     for (let i = 0; i < 10; i++) await s.register(`v${i}@example.com`, `bad${i}`, `2001:db8:1:2::${i + 1}`);
     expect((await s.register("w@example.com", "good", "2001:db8:1:2:ffff::9")).status).toBe(429);
@@ -217,7 +217,7 @@ describe("sign-ups", () => {
     for (let a = 0; a < 20; a++) for (let i = 0; i < 10; i++) await s.register(`x${a}-${i}@example.com`, "nope00", `6.6.${a}.1`);
     const r = await s.register("fresh@example.com", "good", "7.7.7.7");
     expect(r.status).toBe(429);
-    expect(await err(r)).toBe("too_many_attempts");
+    expect(await err(r)).toBe("rate_limited");
   });
   it("limits wrong codes on a closed server too, and the owner code still works elsewhere", async () => {
     const s = server("closed");
@@ -225,7 +225,7 @@ describe("sign-ups", () => {
     for (let i = 0; i < 10; i++) expect(await err(await s.register(`c${i}@example.com`, `bad${i}`, "8.8.8.8"))).toBe("signups_closed");
     const r = await s.register("c10@example.com", "bad10", "8.8.8.8");
     expect(r.status).toBe(429);
-    expect(await err(r)).toBe("too_many_attempts");
+    expect(await err(r)).toBe("rate_limited");
     expect((await s.register("me@example.com", "owner", "9.9.9.9")).status).toBe(201);
   });
 });

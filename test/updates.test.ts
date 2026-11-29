@@ -1,5 +1,6 @@
+import { createOwner } from "./helpers.ts";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createOwner, resetOwnerAttempts } from "../src/owner.ts";
+import { resetOwnerAttempts } from "../src/owner.ts";
 import { RELEASES_PAGE, checkForUpdate, compareVersions, isNewer, recordCheck, releaseNotes, scheduleUpdateChecks, type Release } from "../src/updates.ts";
 import { SELF, env, makeEnv } from "./harness.ts";
 

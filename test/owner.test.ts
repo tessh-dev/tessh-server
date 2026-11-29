@@ -1,8 +1,9 @@
+import { createOwner } from "./helpers.ts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { HttpError } from "../src/http.ts";
 import {
   confirmTotp,
-  createOwner,
+
   createOwnerSession,
   disableTotp,
   endOtherSessions,
@@ -237,27 +238,6 @@ describe("owner login", () => {
     expect((await failure(requireOwner(env, req({ cookie: b })))).status).toBe(401);
     expect(await signOut(env, req({ cookie: a }))).toContain("Max-Age=0");
     expect((await failure(requireOwner(env, req({ cookie: a })))).status).toBe(401);
-  });
-
-  it("creates the owner once; only an owner-scope setup code replaces it", async () => {
-    const env = await setup();
-    await enrol(env);
-    await createOwnerSession(env, req());
-    expect((await failure(createOwner(env, "x@example.com", PW))).status).toBe(409);
-    env.SETUP = { hash: "x", expiresAt: Date.now() - 1, scope: "owner" };
-    expect((await failure(createOwner(env, "x@example.com", PW))).status).toBe(409);
-    env.SETUP = { hash: "x", expiresAt: Date.now() + 1000, scope: "owner" };
-    await createOwner(env, "New@Example.com", "another long password");
-    const row = await env.DB.prepare("SELECT email, totp_secret FROM owner").first<{ email: string; totp_secret: unknown }>();
-    expect(row).toEqual({ email: "new@example.com", totp_secret: null });
-    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM owner_sessions").first<{ n: number }>())!.n).toBe(0);
-    await expect(signIn(env, req(), { email: "new@example.com", password: "another long password" })).resolves.toBeTruthy();
-  });
-
-  it("validates the owner's email and password", async () => {
-    const env = makeEnv();
-    expect((await failure(createOwner(env, "not-an-email", PW))).status).toBe(400);
-    expect((await failure(createOwner(env, EMAIL, "short"))).status).toBe(400);
   });
 
   const bad = (env: ReturnType<typeof makeEnv>, ip: string) => signIn(env, req({ ip }), { email: EMAIL, password: "wrong password here" });

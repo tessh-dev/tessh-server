@@ -9,7 +9,7 @@ services:
       - "8080:8080"
     volumes:
       - tessh-data:/data
-    # Nothing here is required: finish setup in the browser. Setting one of these locks it in the panel.
+    # Nothing here is required: open the setup link from the logs. Setting one of these locks it in the panel.
     # environment:
     #   PUBLIC_URL: https://sync.example.com   # the HTTPS address the apps use
     #   SERVER_NAME: Tessh                     # shown on the home page and in the apps

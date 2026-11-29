@@ -3,10 +3,11 @@
 ## HTTPS with a reverse proxy
 
 The apps need HTTPS, so put a reverse proxy in front of port 8080. The server reads `X-Forwarded-Proto`
-and `X-Forwarded-Host`, which both examples below send. Once the proxy is up, open
-`https://sync.example.com/setup` and use that as the address in setup. Do setup there rather than on
-plain port 8080 once the proxy is running: the setup code and your owner password travel over that
-connection.
+and `X-Forwarded-Host`, which both examples below send. Set `PUBLIC_URL` to the proxy's address (for example
+`https://sync.example.com`) and the setup link in the log uses it. Without it the link says
+`http://localhost:8080/start#…`: swap in the proxy's address before opening it, so the apps save the HTTPS
+address. The part after `#` is the setup code; browsers never send it to the server, so it stays out of the
+proxy's access log.
 
 If the proxy runs on the same machine, change the compose port to `"127.0.0.1:8080:8080"` so the server is
 only reachable through it.
@@ -50,7 +51,7 @@ server {
 }
 ```
 
-The server uses a single public URL: `/v1/...` is the API, `/setup` and `/admin` are setup and the panel,
+The server uses a single public URL: `/v1/...` is the API, `/start` and `/admin` are the setup link's page and the panel,
 `/join/<code>` is the invite page, and everything else is key pages. It must be served from the root of a
 domain or subdomain, not under a path.
 
@@ -71,8 +72,9 @@ instead of `latest` if you prefer to upgrade by hand. To build the image yoursel
 
 ## Locked out
 
-If you lose the owner password (or the authenticator), reset the owner login. Your data and everyone's
-accounts are untouched.
+If you can't sign in to your Tessh account, first try your recovery code in the app. If that's gone too, make
+a new owner account. Your data and everyone's accounts are untouched, and your old account stays as a
+member.
 
 ```sh
 docker compose exec tessh-server tessh-server reset-owner
@@ -80,6 +82,6 @@ docker compose restart tessh-server
 docker compose logs tessh-server
 ```
 
-The log prints a new setup code. Open `/setup`, type it and choose a new owner login.
+The log prints a new setup link. Open it and make the new owner account in the app.
 
 [← Back to the README](../README.md)

@@ -8,7 +8,6 @@ import { start, type App } from "../src/app.ts";
 import { clientAddress, serve } from "../src/server.ts";
 import { clientIP } from "../src/http.ts";
 import { saveSetting } from "../src/settings.ts";
-import { createInvite } from "../src/invites.ts";
 
 let app: App;
 let dir: string;
@@ -30,9 +29,11 @@ afterAll(async () => {
 });
 
 describe("node:http server", () => {
-  it("logs one setup code at boot while not set up", () => {
-    expect(logged.filter((l) => l.startsWith("  Setup code  "))).toHaveLength(1);
-    expect(logged.join("\n")).toMatch(/Setup code {2}[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}/);
+  it("logs one setup link and its code at boot while not set up", () => {
+    const text = logged.join("\n");
+    expect(text.match(/https:\/\/sync\.example\.com\/start#[A-HJ-NP-Z2-9]{8}/g)).toHaveLength(1);
+    expect(text).toMatch(/Or type this code in the Tessh app: {2}[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}/);
+    expect(text).not.toContain("localhost");
   });
 
   it("serves health and server info", async () => {
@@ -47,7 +48,7 @@ describe("node:http server", () => {
   it("server info says whether the owner still has to make a Tessh account", async () => {
     const info = async () => (await (await fetch(`${api}/v1/server`)).json()) as { ownerPending: boolean };
     expect((await info()).ownerPending).toBe(true);
-    const { code } = createInvite(app.env, { label: "Owner", days: null, kind: "owner", origin: "https://sync.example.com" });
+    const code = /Tessh app: {2}([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(logged.join("\n"))![1].toLowerCase();
     const authKey = Buffer.alloc(32, 1).toString("base64");
     const r = await fetch(`${api}/v1/register`, {
       method: "POST",
@@ -105,7 +106,7 @@ describe("without PUBLIC_URL", () => {
       const port = (a.api.address() as AddressInfo).port;
       expect((await fetch(`http://127.0.0.1:${port}/v1/health`)).status).toBe(200);
       const info = (await (await fetch(`http://127.0.0.1:${port}/v1/server`)).json()) as Record<string, unknown>;
-      expect(info).toMatchObject({ keysURL: `http://127.0.0.1:${port}`, setUp: false, signups: "invite" });
+      expect(info).toMatchObject({ keysURL: `http://127.0.0.1:${port}`, setUp: true, signups: "closed", ownerPending: true, setupCode: true });
     } finally {
       await a.close();
       rmSync(d, { recursive: true, force: true });

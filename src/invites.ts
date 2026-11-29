@@ -4,9 +4,10 @@ import type { Statement } from "./db.ts";
 import { HttpError } from "./http.ts";
 import type { Env } from "./index.ts";
 
-// Letters and digits without the look-alikes 0 O 1 l I.
-const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-const CODE_LENGTH = 6;
+// Capitals and digits without the look-alikes 0 O 1 I, so a code reads the same in any case. Shown as XXXX-XXXX.
+// Codes made before this were six mixed-case letters; they still match exactly.
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const CODE_LENGTH = 8;
 const DAY_MS = 86_400_000;
 
 export type InviteKind = "member" | "owner";
@@ -23,7 +24,24 @@ export interface InviteRow {
   email: string | null;
 }
 
-export const invalidInvite = () => new HttpError("invite_invalid", 403, "That invite code has been used, cancelled or has run out.");
+export const invalidInvite = () =>
+  new HttpError("invite_invalid", 403, "That invite code isn't right, or it has been used, cancelled or has run out.");
+
+/** `ABCD2345` as `ABCD-2345`; an older six-letter code as it is. */
+export const displayCode = (code: string): string => (/^[A-Z0-9]{8}$/.test(code) ? `${code.slice(0, 4)}-${code.slice(4)}` : code);
+
+/**
+ * The stored codes a typed code could be: as typed (older mixed-case codes), and in capitals without dashes or
+ * spaces. A pasted invite link (`…/join/<code>` or `tessh://join?…&code=<code>`) gives its code.
+ */
+export function inviteCandidates(input: string): string[] {
+  let s = input.trim();
+  const link = /\/join\/([A-Za-z0-9-]+)\/?$/.exec(s) ?? /[?&]code=([A-Za-z0-9-]+)/.exec(s);
+  if (link) s = link[1];
+  const exact = s.replace(/\s/g, "");
+  const loose = exact.replace(/-/g, "").toUpperCase();
+  return [...new Set([exact, loose])].filter((c) => /^[A-Za-z0-9]{1,32}$/.test(c));
+}
 
 function newCode(): string {
   let c = "";
@@ -43,7 +61,7 @@ export function createInvite(
       env.DB.prepare("INSERT INTO invites (code, label, kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
         .bind(code, opts.label, opts.kind ?? "member", new Date(now).toISOString(), expires)
         .execSync();
-      return { code, url: `${opts.origin}/join/${code}` };
+      return { code: displayCode(code), url: `${opts.origin}/join/${displayCode(code)}` };
     } catch (e) {
       // A clash with an existing code is vanishingly rare: pick another.
       if (!String(e).includes("UNIQUE")) throw e;
@@ -60,8 +78,9 @@ export function ownerJoinLink(env: Env, origin: string, code: string): string {
 
 /** Cancels a code that is still waiting; a used, cancelled or unknown code is a 404. */
 export function cancelInvite(env: Env, code: string): void {
+  const stored = code.replace(/-/g, "");
   const r = env.DB.prepare("UPDATE invites SET cancelled_at = ? WHERE code = ? AND used_at IS NULL AND cancelled_at IS NULL")
-    .bind(new Date().toISOString(), code)
+    .bind(new Date().toISOString(), stored)
     .execSync();
   if (r.meta.changes === 0) throw new HttpError("not_found", 404, "Invite not found");
 }
@@ -78,7 +97,7 @@ interface Row {
 }
 
 const view = (r: Row): InviteRow => ({
-  code: r.code,
+  code: displayCode(r.code),
   label: r.label,
   kind: r.kind,
   createdAt: r.created_at,
@@ -125,7 +144,7 @@ export function resetInviteAttempts(): void {
 }
 
 const tooManyCodes = (since: number, now: number) =>
-  new HttpError("too_many_attempts", 429, "Too many wrong invite codes. Try again in 15 minutes.", undefined, {
+  new HttpError("rate_limited", 429, "Too many wrong invite codes. Try again in 15 minutes.", undefined, {
     "retry-after": String(Math.max(1, Math.ceil((WINDOW_MS - (now - since)) / 1000))),
   });
 
@@ -148,14 +167,19 @@ export function countInviteFailure(key: string, now: number): void {
   }
 }
 
-/** The invite if it is still usable now, else null. */
-export function findUsableInvite(env: Env, code: string): { kind: InviteKind } | null {
-  return env.DB.prepare(
-    `SELECT kind FROM invites WHERE code = ? AND used_at IS NULL AND cancelled_at IS NULL
-       AND (expires_at IS NULL OR expires_at > ?)`,
-  )
-    .bind(code, new Date().toISOString())
-    .execSync<{ kind: InviteKind }>().results[0] ?? null;
+/** The invite (its stored code and kind) if what was typed names one that is still usable now, else null. */
+export function findUsableInvite(env: Env, input: string): { code: string; kind: InviteKind } | null {
+  const now = new Date().toISOString();
+  for (const code of inviteCandidates(input)) {
+    const row = env.DB.prepare(
+      `SELECT code, kind FROM invites WHERE code = ? AND used_at IS NULL AND cancelled_at IS NULL
+         AND (expires_at IS NULL OR expires_at > ?)`,
+    )
+      .bind(code, now)
+      .execSync<{ code: string; kind: InviteKind }>().results[0];
+    if (row) return row;
+  }
+  return null;
 }
 
 /**

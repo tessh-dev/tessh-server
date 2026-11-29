@@ -3,11 +3,11 @@
 // repeats the code.
 import { HttpError, clientIP, error, limitKey } from "../http.ts";
 import type { Env } from "../index.ts";
-import { checkInviteLimit, countInviteFailure, findUsableInvite } from "../invites.ts";
+import { checkInviteLimit, countInviteFailure, displayCode, findUsableInvite } from "../invites.ts";
 import { originFor } from "../settings.ts";
 import { MARK, esc, page } from "./shell.ts";
 
-const CODE_RE = /^[A-Za-z0-9]{1,32}$/;
+const CODE_RE = /^[A-Za-z0-9-]{1,40}$/;
 const CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; " +
   "form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
@@ -45,7 +45,7 @@ function valid(req: Request, env: Env, code: string): string {
 <div class="tile" aria-hidden="true"><span class="gly"><span class="t">t</span><span class="c">›</span><span class="b"></span></span></div>
 <h3>You're invited to ${esc(env.SETTINGS.name)}</h3>
 <p class="sub">${esc(ownerName(env))} invited you to keep your SSH hosts and keys on this server, encrypted on your devices.</p>
-<div class="stack"><a class="btn primary" href="${esc(link)}">Open in Tessh</a><a class="btn ghost" href="https://tessh.dev/download">Get Tessh for Mac or iPhone</a></div>
+<div class="stack"><a class="btn primary" href="${esc(link)}">Open in Tessh</a><a class="btn ghost" href="https://tessh.dev/download">Get Tessh for Mac, iPhone, Android or Windows</a></div>
 <p class="cap">Or in the app: Self-hosted › <span class="mono">${esc(host)}</span> · code <span class="mono">${esc(code)}</span></p>
 </section>`,
   );
@@ -71,8 +71,8 @@ export async function joinRoutes(req: Request, env: Env): Promise<Response> {
     if (!(e instanceof HttpError)) throw e;
     return new Response(req.method === "HEAD" ? null : limited(env), { status: 429, headers: { ...HEADERS, ...e.headers } });
   }
-  const usable = CODE_RE.test(code) && findUsableInvite(env, code) !== null;
-  if (!usable) countInviteFailure(key, now);
-  const html = usable ? valid(req, env, code) : used(env);
+  const found = CODE_RE.test(code) ? findUsableInvite(env, code) : null;
+  if (!found) countInviteFailure(key, now);
+  const html = found ? valid(req, env, displayCode(found.code)) : used(env);
   return new Response(req.method === "HEAD" ? null : html, { headers: HEADERS });
 }

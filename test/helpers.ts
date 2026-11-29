@@ -41,3 +41,15 @@ export async function registerUser(email: string): Promise<{ token: string; user
 }
 
 export const uuid = (): string => crypto.randomUUID();
+
+/** A server set up before the Tessh account became the admin login: its separate admin login row. */
+export async function createOwner(env: import("../src/index.ts").Env, email: string, password: string): Promise<void> {
+  const { hashPassword } = await import("../src/owner.ts");
+  const { normaliseEmail } = await import("../src/accounts.ts");
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO owner (id, email, password_hash, totp_secret, totp_last_step, created_at, updated_at) VALUES (1, ?, ?, NULL, NULL, ?, ?)",
+  )
+    .bind(normaliseEmail(email), await hashPassword(password), now, now)
+    .run();
+}

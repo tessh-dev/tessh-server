@@ -1,10 +1,11 @@
+import { createOwner } from "./helpers.ts";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { backupBytes, lastBackupAt, msUntilNightly, runBackup, scheduleBackups } from "../src/backup.ts";
-import { createOwner, resetOwnerAttempts } from "../src/owner.ts";
+import { resetOwnerAttempts } from "../src/owner.ts";
 import { seal, stepAt, totpAt } from "../src/totp.ts";
 import { SELF, env, makeEnv } from "./harness.ts";
 
