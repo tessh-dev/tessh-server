@@ -5,7 +5,7 @@ import { HttpError } from "./http.ts";
 import type { Env } from "./index.ts";
 import { DEFAULT_LIMITS } from "./limits.ts";
 
-export type SettingKey = "name" | "public_url" | "signups" | "default_bytes" | "owner_user_id" | "setup_done" | "reset_owner_requested";
+export type SettingKey = "name" | "public_url" | "signups" | "default_bytes" | "owner_user_id" | "setup_done" | "reset_owner_requested" | "welcome_pending";
 
 type LockableKey = "name" | "public_url" | "signups";
 
@@ -19,6 +19,8 @@ export interface Settings {
   setupDone: boolean;
   /** Set by `tessh-server reset-owner`: the next start issues an owner-reset setup code and clears it. */
   resetOwnerRequested: boolean;
+  /** Set when setup finishes: the panel's Overview shows the one-time welcome card until the owner dismisses it. */
+  welcomePending: boolean;
   /** Settings the server's environment fixes; the panel shows them read-only. */
   locked: Partial<Record<LockableKey, true>>;
 }
@@ -74,6 +76,7 @@ export function loadSettings(db: Database, processEnv: NodeJS.ProcessEnv): Setti
     ownerUserId: stored.get("owner_user_id") ?? null,
     setupDone: stored.get("setup_done") === "1",
     resetOwnerRequested: stored.get("reset_owner_requested") === "1",
+    welcomePending: stored.get("welcome_pending") === "1",
     locked,
   };
 }
@@ -110,6 +113,7 @@ function normalise(key: SettingKey, value: string): string {
     }
     case "setup_done":
     case "reset_owner_requested":
+    case "welcome_pending":
       if (value !== "0" && value !== "1") throw invalid(`${key} must be 0 or 1`);
       return value;
     case "owner_user_id":
@@ -147,6 +151,9 @@ export function saveSetting(env: Env, key: SettingKey, value: string): void {
       break;
     case "reset_owner_requested":
       s.resetOwnerRequested = v === "1";
+      break;
+    case "welcome_pending":
+      s.welcomePending = v === "1";
       break;
   }
 }

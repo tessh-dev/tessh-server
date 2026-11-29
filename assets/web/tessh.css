@@ -357,3 +357,12 @@ input.fieldi{width:100%;outline:0;color:var(--ink)}
 .note2{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--accent-soft);font-size:13px;color:var(--ink2);line-height:1.45}
 .note2 b{color:var(--ink);font-weight:500}
 .cap.center{text-align:center;margin-top:12px}
+
+/* The one-time welcome over a new server's Overview: wider than other dialogs, the page blurred behind it. */
+.dlg.wel{width:min(640px,calc(100vw - 32px))}
+.dlg.wel::backdrop{background:rgba(8,10,14,.4);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.dlg.wel .rows{margin-top:4px}
+.dlg.wel .srow{grid-template-columns:170px 1fr}
+.welft{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px}
+.welft small{color:var(--muted);font-size:12.5px}
+@media (max-width:560px){.dlg.wel .srow{grid-template-columns:1fr;gap:8px}}

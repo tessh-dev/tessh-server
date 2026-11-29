@@ -517,6 +517,9 @@ async function api(req: Request, env: Env, path: string, url: URL): Promise<Resp
       return saveSettings(env, actor, b);
     case "backup":
       return downloadBackup(req, env, actor, b);
+    case "welcome":
+      saveSetting(env, "welcome_pending", "0");
+      return json({ ok: true });
     case "updates/check":
       await checkNow(env);
       return json({ ok: true });
