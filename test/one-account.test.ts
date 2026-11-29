@@ -246,6 +246,30 @@ describe("the admin page signs in with the owner's Tessh account", () => {
     expect(maint).toContain('data-derive data-email="me@example.com"');
   });
 
+  it("a new server's Overview shows the welcome card once; Looks good dismisses it", async () => {
+    const env = await owned();
+    expect(env.SETTINGS.welcomePending).toBe(true);
+    const cookie = cookieOf(await login(env, { email: "me@example.com", authKey: KEY }));
+    const html = await (await send(env, "/admin", { headers: { cookie } })).text();
+    expect(html).toContain("Your server is ready");
+    // The defaults setup picked, editable in place.
+    expect(html).toContain('data-setting="name" value="sync.example.com"');
+    expect(html).toMatch(/aria-checked="true" class="on" data-setting="signups" data-value="closed"/);
+    expect(html).toContain('data-path="/admin/api/welcome"');
+    expect((await panelPost(env, "/admin/api/welcome", {}, cookie)).status).toBe(200);
+    expect(env.SETTINGS.welcomePending).toBe(false);
+    expect(loadSettings(env.DB, {}).welcomePending).toBe(false);
+    expect(await (await send(env, "/admin", { headers: { cookie } })).text()).not.toContain("Your server is ready");
+  });
+
+  it("a server set up before this version never shows the welcome card", async () => {
+    const env = await owned();
+    env.DB.prepare("DELETE FROM settings WHERE key = 'welcome_pending'").bind().execSync();
+    env.SETTINGS = loadSettings(env.DB, {});
+    const cookie = cookieOf(await login(env, { email: "me@example.com", authKey: KEY }));
+    expect(await (await send(env, "/admin", { headers: { cookie } })).text()).not.toContain("Your server is ready");
+  });
+
   async function appToken(env: Env): Promise<string> {
     const r = await send(env, "/v1/login", { method: "POST", body: JSON.stringify({ email: "me@example.com", authKey: KEY, device: { name: "Mac", platform: "macos" } }) });
     return ((await r.json()) as { token: string }).token;

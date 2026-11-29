@@ -136,7 +136,7 @@ describe("update check", () => {
 describe("update notice in the panel", () => {
   const BASE = "https://keys.test";
   const PW = "a long enough password";
-  const CMD = "docker compose pull &amp;&amp; docker compose up -d";
+  const CMD = "curl -fsSL https://tessh.dev/self-host/install.sh | sh";
   let cookie = "";
   const page = async (path: string) => (await SELF.fetch(`${BASE}${path}`, { headers: { cookie } })).text();
   const NEW: Release = {
@@ -175,7 +175,7 @@ describe("update notice in the panel", () => {
     expect(html).not.toContain("evil.example");
     expect(html).toContain(`<a class="upl" href="https://github.com/tessh-dev/tessh-server/releases/tag/v9.9.9" target="_blank" rel="noopener">What's new</a>`);
     expect(html).toContain(`<code>${CMD}</code>`);
-    expect(html).toContain("Run it where your compose file is. Your data stays in the data volume.");
+    expect(html).toContain("Run it on the server: it says what&#39;s new, updates and keeps your data.");
     expect(html).not.toMatch(/\sstyle=/);
   });
 

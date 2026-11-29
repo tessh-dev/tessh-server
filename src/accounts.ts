@@ -189,6 +189,7 @@ function finishSetup(env: Env, req: Request): void {
   if (!locked.signups) saveSetting(env, "signups", "closed");
   saveSetting(env, "default_bytes", "-1");
   saveSetting(env, "setup_done", "1");
+  saveSetting(env, "welcome_pending", "1");
 }
 
 async function register(req: Request, env: Env): Promise<Response> {

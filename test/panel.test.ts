@@ -259,11 +259,13 @@ describe("panel layout by mode", () => {
     expect(maintenance).toContain('<h1>Maintenance</h1>');
     expect(maintenance).toContain('data-open="backup"');
     expect(maintenance).toContain('data-dialog="backup"');
-    expect(maintenance).toContain('<code>docker compose pull &amp;&amp; docker compose up -d</code><button type="button" class="btn ghost sm" data-copy="docker compose pull &amp;&amp; docker compose up -d">');
+    expect(maintenance).toContain('<code>curl -fsSL https://tessh.dev/self-host/install.sh | sh</code><button type="button" class="btn ghost sm" data-copy="curl -fsSL https://tessh.dev/self-host/install.sh | sh">');
+    expect(maintenance).toContain("<code>docker compose pull &amp;&amp; docker compose up -d</code>");
     expect(maintenance).toContain(`<span class="mono">${env.VERSION} · The update check is off</span>`);
     const settings = await (await panel("GET", "/admin/settings")).text();
     expect(settings).not.toContain('data-dialog="backup"');
     expect(settings).not.toContain("docker compose pull");
+    expect(settings).not.toContain("install.sh");
     expect(settings).not.toContain("are in <a href");
   });
 });

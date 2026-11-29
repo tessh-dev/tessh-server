@@ -357,3 +357,11 @@ input.fieldi{width:100%;outline:0;color:var(--ink)}
 .note2{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--accent-soft);font-size:13px;color:var(--ink2);line-height:1.45}
 .note2 b{color:var(--ink);font-weight:500}
 .cap.center{text-align:center;margin-top:12px}
+
+/* The one-time welcome card on a new server's Overview. */
+.wel{border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line))}
+.welhd{padding:16px 18px 6px}
+.welhd b{display:block;font-size:17px;font-weight:500;color:var(--ink)}
+.welhd p{margin:4px 0 0;color:var(--muted);font-size:13.5px;line-height:1.45}
+.welft{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 18px 16px}
+.welft small{color:var(--muted);font-size:12.5px}

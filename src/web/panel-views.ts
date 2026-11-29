@@ -42,8 +42,9 @@ const STORAGE: [number, string][] = [
   [5_368_709_120, "5 GB"],
   [NO_LIMIT, "No limit"],
 ];
-const UPDATE_COMMAND = "docker compose pull && docker compose up -d";
-const UPDATE_WHERE = "Run it where your compose file is. Your data stays in the data volume.";
+const UPDATE_COMMAND = "curl -fsSL https://tessh.dev/self-host/install.sh | sh";
+const MANUAL_UPDATE = "docker compose pull && docker compose up -d";
+const UPDATE_WHERE = "Run it on the server: it says what's new, updates and keeps your data.";
 const PRIVACY = "The panel never shows anyone's hosts, snippets or keys. It can't: they're encrypted on their devices.";
 
 // ---- Small pieces ----
@@ -140,10 +141,10 @@ const copyButton = (value: string, label = "Copy") =>
 /** A button that calls the API; with `confirm`, only after the person agrees in a dialog. */
 function action(
   label: string,
-  opts: { method: string; path: string; body?: unknown; tone?: "danger" | "warn"; confirm?: { title: string; text: string; ok: string }; then?: string },
+  opts: { method: string; path: string; body?: unknown; tone?: "danger" | "warn"; confirm?: { title: string; text: string; ok: string }; then?: string; primary?: boolean },
 ): string {
   const attrs = [
-    `class="btn ghost sm${opts.tone ? ` ${opts.tone}` : ""}"`,
+    `class="btn ${opts.primary ? "primary" : "ghost"} sm${opts.tone ? ` ${opts.tone}` : ""}"`,
     `data-act`,
     `data-method="${esc(opts.method)}"`,
     `data-path="${esc(opts.path)}"`,
@@ -345,7 +346,7 @@ export function renderOverview(ctx: PanelContext, o: Overview, x: OverviewExtras
     middle = `${x.owner ? "" : `${cap("Your own apps")}${connectCard(ctx, x.ownerConnect)}`}${cap("Team", ["/admin/team", "All"])}<div class="rows">${rows}</div>`;
   }
   const u = updateStatus(ctx.env);
-  const inner = `${u.kind === "update" ? updateCard(ctx, u.release) : ""}${heroTile(ctx, o, x)}
+  const inner = `${ctx.env.SETTINGS.welcomePending ? welcomeCard(ctx) : ""}${u.kind === "update" ? updateCard(ctx, u.release) : ""}${heroTile(ctx, o, x)}
 ${middle}
 ${cap("Recent activity", ["/admin/activity", "All"])}
 ${eventRows(o.recent, ctx.now)}`;
@@ -483,7 +484,20 @@ function browserName(agent: string): string {
   return os ? `${browser} on ${os}` : browser;
 }
 
-export function renderSettings(ctx: PanelContext, owner: { kind: "account" | "legacy"; email: string; totp: boolean }, sessions: OwnerSessionInfo[]): string {
+/** A segmented choice: one button per option, the current one on; `locked` disables them all. */
+function seg(key: string, label: string, options: [string, string][], current: string, locked: boolean, attr = "data-setting"): string {
+  return `<div class="sg" role="radiogroup" aria-label="${esc(label)}">${options
+    .map(
+      ([v, l]) =>
+        `<button type="button" role="radio" aria-checked="${v === current}"${v === current ? ` class="on"` : ""} ${attr}="${key}" data-value="${esc(v)}"${
+          locked ? " disabled" : ""
+        }>${esc(l)}</button>`,
+    )
+    .join("")}</div>`;
+}
+
+/** Name, address, who can join and storage: the Settings page's Server rows, also the welcome card's. They save as they change. */
+function serverRows(ctx: PanelContext): string {
   const s = ctx.env.SETTINGS;
   const lockedNote = `<small>Set by the server's environment</small>`;
   const name = s.locked.name
@@ -496,15 +510,6 @@ export function renderSettings(ctx: PanelContext, owner: { kind: "account" | "le
   const addr = s.locked.public_url
     ? `<div class="fieldi m">${esc(address)}${https}</div>`
     : `<div class="fieldi m inp"><input data-setting="address" value="${esc(s.publicURL ?? "")}" placeholder="${esc(ctx.origin)}" autocomplete="off" spellcheck="false" aria-label="Address">${https}</div>`;
-  const seg = (key: string, label: string, options: [string, string][], current: string, locked: boolean, attr = "data-setting") =>
-    `<div class="sg" role="radiogroup" aria-label="${esc(label)}">${options
-      .map(
-        ([v, l]) =>
-          `<button type="button" role="radio" aria-checked="${v === current}"${v === current ? ` class="on"` : ""} ${attr}="${key}" data-value="${esc(v)}"${
-            locked ? " disabled" : ""
-          }>${esc(l)}</button>`,
-      )
-      .join("")}</div>`;
   const signups = seg(
     "signups",
     "Who can join",
@@ -523,6 +528,23 @@ export function renderSettings(ctx: PanelContext, owner: { kind: "account" | "le
     String(s.defaultBytes),
     false,
   );
+  return `<div class="srow"><div><b>Name</b>${s.locked.name ? lockedNote : "<small>Shown in the apps</small>"}</div>${name}</div>
+<div class="srow"><div><b>Address</b>${s.locked.public_url ? lockedNote : "<small>For apps and key pages</small>"}</div>${addr}</div>
+<div class="srow"><div><b>Who can join</b>${s.locked.signups ? lockedNote : ""}</div><div>${signups}</div></div>
+<div class="srow"><div><b>Storage per person</b>${isSolo(ctx.env) ? "" : "<small>Change one person in Team</small>"}</div><div>${storage}</div></div>`;
+}
+
+/** The one-time card on a new server's Overview: the defaults setup picked, to check once. Looks good dismisses it. */
+function welcomeCard(ctx: PanelContext): string {
+  return `${cap("Welcome")}<section class="rows wel" aria-labelledby="wel-title">
+<div class="welhd"><b id="wel-title">Your server is ready</b><p>These are the defaults it picked. Check them once; Settings has them all later.</p></div>
+${serverRows(ctx)}
+<div class="welft"><small>Changes save as you go.</small>${action("Looks good", { method: "POST", path: "/admin/api/welcome", then: "/admin", primary: true })}</div>
+</section>
+`;
+}
+
+export function renderSettings(ctx: PanelContext, owner: { kind: "account" | "legacy"; email: string; totp: boolean }, sessions: OwnerSessionInfo[]): string {
   // Kept in this browser only (theme.js); the server renders Dark and panel.js marks the saved choice.
   const appearance = seg(
     "theme",
@@ -549,10 +571,7 @@ export function renderSettings(ctx: PanelContext, owner: { kind: "account" | "le
     : `<span class="okt warn"><i></i>Authenticator off</span><button type="button" class="btn ghost sm" data-open="totp-on">Turn on</button>`;
   const inner = `<div class="h">Server</div>
 <div class="rows">
-<div class="srow"><div><b>Name</b>${s.locked.name ? lockedNote : "<small>Shown in the apps</small>"}</div>${name}</div>
-<div class="srow"><div><b>Address</b>${s.locked.public_url ? lockedNote : "<small>For apps and key pages</small>"}</div>${addr}</div>
-<div class="srow"><div><b>Who can join</b>${s.locked.signups ? lockedNote : ""}</div><div>${signups}</div></div>
-<div class="srow"><div><b>Storage per person</b>${isSolo(ctx.env) ? "" : "<small>Change one person in Team</small>"}</div><div>${storage}</div></div>
+${serverRows(ctx)}
 </div>
 <div class="h">You</div>
 <div class="rows">
@@ -604,7 +623,7 @@ export function renderMaintenance(ctx: PanelContext, owner: { kind: "account" | 
       ? updateCard(ctx, u.release)
       : `<div class="rows">
 ${versionRow(ctx, u)}
-<div class="srow"><div><b>Update</b><small>Run this where your compose file is</small></div><div class="cmd"><code>${esc(UPDATE_COMMAND)}</code>${copyButton(UPDATE_COMMAND)}</div></div>
+<div class="srow"><div><b>Update</b><small>Run this on the server. It updates when there's a new version and keeps your data.</small></div><div class="cmd"><code>${esc(UPDATE_COMMAND)}</code>${copyButton(UPDATE_COMMAND)}</div></div>
 </div>`;
   const inner = `<div class="h">Backups</div>
 <div class="rows">
@@ -615,7 +634,7 @@ ${versionRow(ctx, u)}
 </div>
 <div class="h">Updates</div>
 ${updates}
-<p class="cap note">Up ${esc(uptime(h.uptimeMs))}. Your data and settings stay in the data volume across updates.</p>`;
+<p class="cap note">Up ${esc(uptime(h.uptimeMs))}. Your data and settings stay in the data volume across updates. By hand, where your compose file is: <code>${esc(MANUAL_UPDATE)}</code></p>`;
   const dialogs = `
 <dialog class="dlg" data-dialog="backup" aria-labelledby="backup-title"><form method="dialog" data-download="/admin/api/backup"${
     account ? ` data-derive data-email="${esc(owner.email)}"` : ""

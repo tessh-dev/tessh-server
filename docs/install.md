@@ -58,6 +58,15 @@ domain or subdomain, not under a path.
 
 ## Upgrading
 
+If you installed with the one-line installer, run it again. It says whether there's a new version, updates and
+keeps your data:
+
+```sh
+curl -fsSL https://tessh.dev/self-host/install.sh | sh
+```
+
+By hand, where your compose file is:
+
 ```sh
 docker compose pull
 docker compose up -d

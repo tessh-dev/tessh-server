@@ -15,6 +15,7 @@ describe("settings", () => {
       ownerUserId: null,
       setupDone: false,
       resetOwnerRequested: false,
+      welcomePending: false,
       locked: {},
     });
   });
@@ -33,7 +34,7 @@ describe("settings", () => {
       db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").bind(k, v).execSync();
     }
     expect(loadSettings(db, {})).toEqual({
-      name: "Mine", publicURL: "https://a.example", signups: "closed", defaultBytes: -1, ownerUserId: "u1", setupDone: true, resetOwnerRequested: false, locked: {},
+      name: "Mine", publicURL: "https://a.example", signups: "closed", defaultBytes: -1, ownerUserId: "u1", setupDone: true, resetOwnerRequested: false, welcomePending: false, locked: {},
     });
   });
 
