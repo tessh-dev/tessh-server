@@ -2,17 +2,22 @@
 
 ## The panel
 
-Open `/admin` and sign in with the owner login from setup (and the authenticator code, if you turned it on).
+Open `/admin` and sign in with your Tessh account: the email and master password you use in the app (and a
+code from your authenticator, if two-step sign-in is on). The page works out the key from your password in
+the browser, the same way the apps do, so the password never reaches the server.
+
+A server set up with an older version kept a separate admin login. It keeps working until you make your
+Tessh account with the owner code on the Overview page; after your first sign-in with that account it stops.
 
 - **Overview**: whether the server is running, its last backup and version, your devices (or your team)
-  and recent activity. Before you've signed in from an app, it shows your code.
+  and recent activity.
 - **Devices** (just me): your own devices and storage. Sign a device out.
 - **Team**: everyone with an account, their devices and storage. Sign a device out, set a storage limit
   for one person, suspend or remove them.
 - **Invites**: make an invite link, copy it, cancel it. A link works once and can be set to expire.
 - **Activity**: every change made in the panel and every sign-up, newest first.
-- **Settings**: server name, address, who can join, default storage, your owner password and
-  authenticator, your signed-in browsers and the panel's appearance.
+- **Settings**: server name, address, who can join, default storage, your signed-in browsers and the
+  panel's appearance. Your password and two-step sign-in are your Tessh account's: change them in the app.
 - **Maintenance**: backups and updates.
 
 On a just-me server, Team and Invites are hidden and Devices takes their place.
@@ -21,8 +26,8 @@ On a just-me server, Team and Invites are hidden and Devices takes their place.
 |---|---|
 | ![Team](screenshots/panel-team.png) | ![Invites](screenshots/panel-invites.png) |
 
-Who can join is one of **invite only** (the default), **anyone with the address** (fine on a private
-network such as Tailscale) or **just me**.
+Who can join is one of **just me** (where a new server starts), **invite only** or **anyone with the
+address** (fine on a private network such as Tailscale).
 
 The panel only ever shows counts, sizes, dates, emails, usernames and device names. It cannot show anyone's
 hosts, keys, passwords or vault contents: the server doesn't have them.

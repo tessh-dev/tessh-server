@@ -1,7 +1,8 @@
+import { createOwner } from "./helpers.ts";
 import { assetURL } from "../src/web/assets.ts";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS, effectiveLimits, resolveLimits } from "../src/limits.ts";
-import { createOwner, resetOwnerAttempts } from "../src/owner.ts";
+import { resetOwnerAttempts } from "../src/owner.ts";
 import { cancelInvite, createInvite, listInvites } from "../src/invites.ts";
 import { writeItems } from "../src/sync.ts";
 import { base32Decode, stepAt, totpAt } from "../src/totp.ts";
@@ -107,7 +108,9 @@ describe("panel pages", () => {
       expect(res.headers.get("cache-control")).toBe("no-store");
       const html = await res.text();
       expect(html).not.toMatch(/<script(?![^>]*\ssrc=)|<style|\sstyle=/);
-      expect(html).toContain(`<script src="${assetURL("one-time-code.js")}" defer></script><script src="${assetURL("panel.js")}" defer>`);
+      expect(html).toContain(
+        `<script src="${assetURL("one-time-code.js")}" defer></script><script src="${assetURL("argon2.js")}" defer></script><script src="${assetURL("login.js")}" defer></script><script src="${assetURL("panel.js")}" defer>`,
+      );
       expect(html).toContain(`href="${assetURL("tessh.css")}"`);
       expect(html).not.toContain("?v=");
     }
@@ -207,9 +210,10 @@ describe("panel layout by mode", () => {
     expect(gone).not.toContain("Open in Tessh");
   });
 
-  it("Login page says the admin login is separate from the Tessh account", async () => {
+  it("Login page: the older admin login until the owner makes their Tessh account", async () => {
     const html = await (await panel("GET", "/admin/login", undefined, { cookie: null })).text();
-    expect(html).toContain("This is your admin login. It's separate from your Tessh account in the apps.");
+    expect(html).toContain("Use your admin login for now.");
+    expect(html).not.toContain("data-derive");
   });
 
   it("Overview and Devices show the owner's own devices once they have an account", async () => {

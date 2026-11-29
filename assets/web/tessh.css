@@ -347,3 +347,13 @@ input.fieldi{width:100%;outline:0;color:var(--ink)}
 @media (max-width:760px){.upcard{padding:14px}.upi{display:none}}
 .cn-block .stack{margin-top:2px}.cn-block .qr{margin:14px 0 0}.cn-block .qr-cap{margin:6px 0 12px;text-align:center}
 .cn-block .lbl{margin:0 0 6px}.cn-block .cmd{max-width:360px}
+/* start: the setup link's page */
+.start .stack{display:grid;gap:8px;margin-top:4px}
+.start .qrrow{display:flex;gap:16px;align-items:center;margin-top:16px;padding:12px;border-radius:12px;background:var(--tile)}
+.start .qrrow .qr{margin:0;flex:none;padding:4px;border-radius:8px}.start .qrrow .qr svg{width:96px;height:96px}
+.start .qrrow p{margin:0;font-size:13px;color:var(--muted)}.start .qrrow b{color:var(--ink);font-weight:500;display:block;margin-bottom:2px}
+.start .lbl{margin-top:16px}
+.start-help{margin-top:12px}
+.note2{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--accent-soft);font-size:13px;color:var(--ink2);line-height:1.45}
+.note2 b{color:var(--ink);font-weight:500}
+.cap.center{text-align:center;margin-top:12px}

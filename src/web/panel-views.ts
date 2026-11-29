@@ -483,7 +483,7 @@ function browserName(agent: string): string {
   return os ? `${browser} on ${os}` : browser;
 }
 
-export function renderSettings(ctx: PanelContext, owner: { email: string; totp: boolean }, sessions: OwnerSessionInfo[]): string {
+export function renderSettings(ctx: PanelContext, owner: { kind: "account" | "legacy"; email: string; totp: boolean }, sessions: OwnerSessionInfo[]): string {
   const s = ctx.env.SETTINGS;
   const lockedNote = `<small>Set by the server's environment</small>`;
   const name = s.locked.name
@@ -556,9 +556,15 @@ export function renderSettings(ctx: PanelContext, owner: { email: string; totp: 
 </div>
 <div class="h">You</div>
 <div class="rows">
-<div class="srow"><div><b>Admin login</b><small>${esc(owner.email)}</small></div><div class="btns">${totp}<button type="button" class="btn ghost sm" data-open="password">Change password</button>${
-    sessions.length > 1 ? action("Sign out other sessions", { method: "POST", path: "/admin/api/owner/sessions/end-others" }) : ""
-  }</div></div>
+${
+    owner.kind === "account"
+      ? `<div class="srow"><div><b>Your Tessh account</b><small>${esc(owner.email)} · change its password and two-step sign-in in the Tessh app</small></div><div class="btns">${
+          sessions.length > 1 ? action("Sign out other sessions", { method: "POST", path: "/admin/api/owner/sessions/end-others" }) : ""
+        }</div></div>`
+      : `<div class="srow"><div><b>Admin login</b><small>${esc(owner.email)} · until you make your Tessh account</small></div><div class="btns">${totp}<button type="button" class="btn ghost sm" data-open="password">Change password</button>${
+          sessions.length > 1 ? action("Sign out other sessions", { method: "POST", path: "/admin/api/owner/sessions/end-others" }) : ""
+        }</div></div>`
+  }
 ${sessionRows}
 </div>
 <div class="h">This browser</div>
@@ -567,7 +573,7 @@ ${sessionRows}
 </div>`;
   const pw = (id: string, label: string, auto: string, extra = "") =>
     `<div class="fr"><label for="${id}">${label}</label><input id="${id}" type="password" required autocomplete="${auto}"${extra}></div>`;
-  const dialogs = `
+  const dialogs = owner.kind === "account" ? "" : `
 <dialog class="dlg" data-dialog="password" aria-labelledby="pw-title"><form method="dialog" data-api="/admin/api/owner/password" novalidate>
 <h4 id="pw-title">Change password</h4><p class="cap">Your other sessions are signed out.</p>
 <div class="fg">${pw("pw-current", "Current", "current-password", ' name="current"')}${pw("pw-next", "New", "new-password", ' name="next" minlength="12" placeholder="At least 12 characters"')}</div>
@@ -590,7 +596,8 @@ ${sessionRows}
   return layout(ctx, "settings", { title: "Settings", sub: "Changes save as you go" }, inner, dialogs);
 }
 
-export function renderMaintenance(ctx: PanelContext, owner: { totp: boolean }, h: Health): string {
+export function renderMaintenance(ctx: PanelContext, owner: { kind: "account" | "legacy"; email: string; totp: boolean }, h: Health): string {
+  const account = owner.kind === "account";
   const u = updateStatus(ctx.env);
   const updates =
     u.kind === "update"
@@ -610,9 +617,11 @@ ${versionRow(ctx, u)}
 ${updates}
 <p class="cap note">Up ${esc(uptime(h.uptimeMs))}. Your data and settings stay in the data volume across updates.</p>`;
   const dialogs = `
-<dialog class="dlg" data-dialog="backup" aria-labelledby="backup-title"><form method="dialog" data-download="/admin/api/backup" novalidate>
+<dialog class="dlg" data-dialog="backup" aria-labelledby="backup-title"><form method="dialog" data-download="/admin/api/backup"${
+    account ? ` data-derive data-email="${esc(owner.email)}"` : ""
+  } novalidate>
 <h4 id="backup-title">Download a backup</h4><p class="cap">The file holds everyone's account data. Confirm it's you.</p>
-<div class="fg"><div class="fr"><label for="backup-pw">Password</label><input id="backup-pw" type="password" required autocomplete="current-password" name="password"></div></div>${
+<div class="fg"><div class="fr"><label for="backup-pw">${account ? "Master password" : "Password"}</label><input id="backup-pw" type="password" required autocomplete="current-password" name="password"></div></div>${
     owner.totp ? `<div class="otp-box" id="backup-code" data-otp data-name="code" data-label="Authenticator code"></div>` : ""
   }
 <p class="err" role="alert" hidden></p>
@@ -621,19 +630,33 @@ ${updates}
   return layout(ctx, "maintenance", { title: "Maintenance", sub: "Backups and updates" }, inner, dialogs);
 }
 
-export function renderLogin(env: Env): string {
+/**
+ * The panel's sign-in. `account`: the owner's Tessh account, the key worked out in the browser (login.js), with a
+ * note while an older admin login is still there to retire. `legacy`: that older admin login, for a server whose
+ * owner hasn't made their Tessh account yet.
+ */
+export function renderLogin(env: Env, mode: "account" | "legacy", retiring = false): string {
+  const account = mode === "account";
+  const intro = account
+    ? `<p class="sub">The admin page for ${esc(env.SETTINGS.name)}. Use your Tessh account: the same email and master password as in the app.</p>${
+        retiring
+          ? `<div class="note2"><b>One login now.</b> Sign in with your Tessh account, the one you use in the app. Your old admin password stops working once you have.</div>`
+          : ""
+      }`
+    : `<p class="sub">The admin page for ${esc(env.SETTINGS.name)}.</p>
+<p class="sub">Use your admin login for now. Once you make your Tessh account with the code on the Overview page, you'll sign in here with that instead.</p>`;
   const body = `<main class="moment"><canvas data-field="moment" aria-hidden="true"></canvas>
-<form class="ocard" data-api="/admin/login" data-then="/admin" data-login novalidate>${MARK}
+<form class="ocard" data-api="/admin/login" data-then="/admin" data-login${account ? " data-derive" : ""} novalidate>${MARK}
 <h3>Sign in</h3>
-<p class="sub">The panel for ${esc(env.SETTINGS.name)}.</p>
-<p class="sub">This is your admin login. It's separate from your Tessh account in the apps.</p>
+${intro}
 <div class="fg">
 <div class="fr"><label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="username" spellcheck="false" autofocus></div>
-<div class="fr"><label for="password">Password</label><input id="password" name="password" type="password" required autocomplete="current-password"></div>
+<div class="fr"><label for="password">${account ? "Master password" : "Password"}</label><input id="password" name="password" type="password" required autocomplete="current-password"></div>
 </div>
 <div class="otp-box" id="code" data-code-row data-otp data-name="code" data-label="Authenticator code" hidden></div>
 <p class="err" role="alert" hidden></p>
 <div class="acts"><button class="btn primary grow" type="submit">Sign in</button></div>
+${account ? `<p class="cap center">Your password stays in this browser: it works out the key itself, like the app does.</p>` : ""}
 </form></main>`;
   return page({ title: `Sign in · ${env.SETTINGS.name}`, body, script: "panel" });
 }

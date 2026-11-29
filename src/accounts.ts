@@ -15,6 +15,8 @@ import type { Env } from "./index.ts";
 import { checkInviteLimit, consumeInviteStatements, countInviteFailure, findUsableInvite, invalidInvite } from "./invites.ts";
 export { resetInviteAttempts } from "./invites.ts";
 import { assertCanSignIn, effectiveLimits } from "./limits.ts";
+import { matchSetupCode } from "./setup-code.ts";
+import { originFor, saveSetting } from "./settings.ts";
 import { issueChallenge, isEnabled, requireSecondFactor, twoStepView } from "./two-step.ts";
 
 const KDF = { alg: "argon2id", opslimit: 3, memlimit: 67_108_864 };
@@ -134,20 +136,59 @@ const isCodeFailure = (e: unknown) =>
   e instanceof HttpError && (e.code === "invite_invalid" || e.code === "invite_required" || e.code === "signups_closed");
 
 /**
- * Who may sign up, and with which code (if any). An owner code always works and makes the owner; otherwise
- * SIGNUPS decides: `open` lets anyone in (a member code given is still checked and used), `invite` needs a
- * valid member code, `closed` takes only the owner code.
+ * Who may sign up, and with which code (if any). The setup code from the server's log makes the owner (first setup,
+ * or after `reset-owner`). An older owner invite code also makes the owner; otherwise SIGNUPS decides: `open` lets
+ * anyone in (a member code given is still checked and used), `invite` needs a valid member code, `closed` takes
+ * only an owner code.
  */
-function assertCanSignUp(env: Env, code: string | null): { code: string | null; owner: boolean } {
+function assertCanSignUp(env: Env, code: string | null): SignUp {
+  if (code !== null && env.SETUP) {
+    const m = matchSetupCode(env, code);
+    if (m === "ok") {
+      // Claimed now, before any await, so two sign-ups can't both use it. Put back if this one fails.
+      const scope = env.SETUP.scope;
+      env.SETUP = null;
+      return { code: null, owner: true, setup: scope, claimed: true };
+    }
+    if (m === "expired") throw new HttpError("invite_invalid", 403, "This setup code has expired. Restart the server for a new one.");
+  }
   const found = code === null ? null : findUsableInvite(env, code);
-  if (found?.kind === "owner") return { code, owner: true };
+  if (found?.kind === "owner") return { code: found.code, owner: true, setup: null };
+  if (!env.SETTINGS.setupDone) {
+    if (code === null) throw new HttpError("invite_required", 403, NOT_SET_UP);
+    throw new HttpError("invite_invalid", 403, WRONG_SETUP_CODE);
+  }
   if (env.SIGNUPS === "closed") throw new HttpError("signups_closed", 403, "This server isn't accepting new accounts");
   if (code !== null) {
     if (!found) throw invalidInvite();
-    return { code, owner: false };
+    return { code: found.code, owner: false, setup: null };
   }
   if (env.SIGNUPS === "invite") throw new HttpError("invite_required", 403, "This server needs an invite code. Ask the person who runs it.");
-  return { code: null, owner: false };
+  return { code: null, owner: false, setup: null };
+}
+
+const NOT_SET_UP = "This server isn't set up yet. Use the setup link or code from the server's log.";
+const WRONG_SETUP_CODE = "That code isn't right. It's in the server's log, next to the setup link.";
+
+interface SignUp {
+  /** The stored invite code to use up, if one was used. */
+  code: string | null;
+  owner: boolean;
+  /** Made with the setup code: `full` is first setup, `owner` a reset. */
+  setup: "full" | "owner" | null;
+  claimed?: boolean;
+}
+
+/** First setup's defaults (just me, no storage limit, the name and address the app used), each unless the environment fixes it. */
+function finishSetup(env: Env, req: Request): void {
+  const { locked } = env.SETTINGS;
+  const origin = originFor(req, env);
+  const has = (key: string) => env.DB.prepare("SELECT 1 FROM settings WHERE key = ?").bind(key).execSync().results.length > 0;
+  if (!locked.public_url && !has("public_url")) saveSetting(env, "public_url", origin);
+  if (!locked.name && !has("name")) saveSetting(env, "name", new URL(origin).hostname.slice(0, 64) || "Tessh");
+  if (!locked.signups) saveSetting(env, "signups", "closed");
+  saveSetting(env, "default_bytes", "-1");
+  saveSetting(env, "setup_done", "1");
 }
 
 async function register(req: Request, env: Env): Promise<Response> {
@@ -163,6 +204,7 @@ async function register(req: Request, env: Env): Promise<Response> {
   }
   const recoveryKey = decodeBase64(b64Field(b.recoveryAuthKey, "recoveryAuthKey", 32))!;
   const wrappedRecovery = b64Field(b.wrappedVaultKeyRecovery, "wrappedVaultKeyRecovery");
+  const signer = b.signerPublicKey;
   const device = parseDevice(b.device);
 
   if (b.invite !== undefined && typeof b.invite !== "string") throw invalid("Invalid invite");
@@ -174,47 +216,60 @@ async function register(req: Request, env: Env): Promise<Response> {
   const codeFailed = (e: unknown) => {
     if (code !== null && isCodeFailure(e)) countInviteFailure(ipKey, started);
   };
-  let signUp: { code: string | null; owner: boolean };
+  const userId = crypto.randomUUID();
+  const deviceId = crypto.randomUUID();
+  const token = newToken();
+  const now = new Date().toISOString();
+  const createUser = async () => {
+    if (await env.DB.prepare("SELECT 1 FROM users WHERE email = ?").bind(email).first()) {
+      throw new HttpError("email_taken", 409, "Email already registered");
+    }
+    try {
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO users (id, email, auth_hash, salt, kdf, wrapped_vault_key, encrypted_signing_key, signer_public_key,
+             recovery_hash, wrapped_vault_key_recovery, recovery_created_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          userId, email, await sha256Hex(authKey), salt, JSON.stringify(kdf), wrapped, sealedSigning, signer,
+          await sha256Hex(recoveryKey), wrappedRecovery, now, now,
+        ),
+        ...(signUp.code ? consumeInviteStatements(env, signUp.code, userId, now) : []),
+        ...(signUp.owner
+          ? [
+              env.DB.prepare("INSERT INTO settings (key, value) VALUES ('owner_user_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(userId),
+            ]
+          : []),
+        // The owner's Tessh account is the admin login now: an older separate admin login and its browsers end here.
+        ...(signUp.setup ? [env.DB.prepare("DELETE FROM owner"), env.DB.prepare("DELETE FROM owner_sessions")] : []),
+        ...sessionStatements(env, userId, deviceId, await sha256Hex(token), device, now),
+      ]);
+    } catch (e) {
+      if (isGuardFailure(e)) {
+        codeFailed(invalidInvite());
+        throw invalidInvite();
+      }
+      if (String(e).includes("UNIQUE")) throw new HttpError("email_taken", 409, "Email already registered");
+      throw e;
+    }
+  };
+  const setupBefore = env.SETUP;
+  let signUp: SignUp;
   try {
     signUp = assertCanSignUp(env, code);
   } catch (e) {
     codeFailed(e);
     throw e;
   }
-  if (await env.DB.prepare("SELECT 1 FROM users WHERE email = ?").bind(email).first()) {
-    throw new HttpError("email_taken", 409, "Email already registered");
-  }
-  const userId = crypto.randomUUID();
-  const deviceId = crypto.randomUUID();
-  const token = newToken();
-  const now = new Date().toISOString();
   try {
-    await env.DB.batch([
-      env.DB.prepare(
-        `INSERT INTO users (id, email, auth_hash, salt, kdf, wrapped_vault_key, encrypted_signing_key, signer_public_key,
-           recovery_hash, wrapped_vault_key_recovery, recovery_created_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(
-        userId, email, await sha256Hex(authKey), salt, JSON.stringify(kdf), wrapped, sealedSigning, b.signerPublicKey,
-        await sha256Hex(recoveryKey), wrappedRecovery, now, now,
-      ),
-      ...(signUp.code ? consumeInviteStatements(env, signUp.code, userId, now) : []),
-      ...(signUp.owner
-        ? [
-            env.DB.prepare("INSERT INTO settings (key, value) VALUES ('owner_user_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(userId),
-          ]
-        : []),
-      ...sessionStatements(env, userId, deviceId, await sha256Hex(token), device, now),
-    ]);
+    await createUser();
   } catch (e) {
-    if (isGuardFailure(e)) {
-      codeFailed(invalidInvite());
-      throw invalidInvite();
-    }
-    if (String(e).includes("UNIQUE")) throw new HttpError("email_taken", 409, "Email already registered");
+    // A claimed setup code that made no account still works.
+    if (signUp.claimed && env.SETUP === null) env.SETUP = setupBefore;
     throw e;
   }
   if (signUp.owner) env.SETTINGS.ownerUserId = userId;
+  if (signUp.setup === "full") finishSetup(env, req);
   return json({ token, deviceId, account: await accountView(env, userId) }, 201);
 }
 

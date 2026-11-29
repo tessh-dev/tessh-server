@@ -7,7 +7,7 @@ import { Database } from "./db.ts";
 import { migrate, readMigrations } from "./migrate.ts";
 import { ROOT } from "./version.ts";
 
-export const RESET_OWNER_MESSAGE = "Restart the server (docker compose restart tessh-server), then open /setup with the code it prints.";
+export const RESET_OWNER_MESSAGE = "Restart the server (docker compose restart tessh-server), then open the setup link it prints to make a new owner account.";
 
 /** `tessh-server reset-owner`: asks the next start to issue an owner-reset setup code. */
 export function resetOwner(processEnv: NodeJS.ProcessEnv = process.env, log: (m: string) => void = console.log): void {

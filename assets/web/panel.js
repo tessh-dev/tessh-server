@@ -184,9 +184,23 @@
   }
 
   // ---- Forms that post to the API ----
-  function formBody(form) {
+  // A form marked data-derive signs in with the Tessh account: its password becomes the auth key here
+  // (login.js), and only that is sent.
+  async function formBody(form) {
     const body = {};
-    $$('input[name]', form).forEach((i) => { body[i.name] = i.value; });
+    const derive = form.dataset.derive !== undefined;
+    $$('input[name]', form).forEach((i) => {
+      if (!(derive && i.name === 'password')) body[i.name] = i.value;
+    });
+    const pw = derive && $('input[name=password]', form);
+    if (pw && pw.value) {
+      const email = form.dataset.email || body.email || '';
+      try {
+        body.authKey = await window.TesshAuth.authKey(email, pw.value);
+      } catch (x) {
+        throw new ApiError(x.message || 'Couldn’t check your password. Try again.', 'derive_failed');
+      }
+    }
     return body;
   }
   function wireForm(form, opts) {
@@ -201,7 +215,7 @@
       if (opts && opts.before && opts.before(show)) return;
       submit.disabled = true;
       try {
-        const body = opts && opts.body ? opts.body(form) : formBody(form);
+        const body = opts && opts.body ? await opts.body(form) : await formBody(form);
         await call('POST', form.dataset.api, body);
         after(form.dataset.then);
       } catch (x) {
@@ -249,7 +263,7 @@
     const codeRow = $('[data-code-row]', login);
     const field = codeField(
       codeRow,
-      (code) => call('POST', login.dataset.api, Object.assign(formBody(login), { code })),
+      async (code) => call('POST', login.dataset.api, Object.assign(await formBody(login), { code })),
       () => after(login.dataset.then),
     );
     wireForm(login, {
@@ -269,7 +283,7 @@
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-tessh-owner': '1' },
-      body: JSON.stringify(formBody(form)),
+      body: JSON.stringify(await formBody(form)),
     });
     if (!res.ok) {
       let data = {};
@@ -340,7 +354,7 @@
   $$('dialog form[data-api]').forEach((f) => {
     const box = $('[data-otp]', f);
     if (!box) { wireForm(f); return; }
-    const send = (code) => call('POST', f.dataset.api, Object.assign(formBody(f), { code }));
+    const send = async (code) => call('POST', f.dataset.api, Object.assign(await formBody(f), { code }));
     // A dialog that also asks for the password (turning the authenticator off) waits for it, like the backup one.
     const pw = $('input[name=password]', f);
     const err = $('.err', f);

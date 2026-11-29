@@ -12,7 +12,9 @@ describe("web assets", () => {
     ["/_/tessh.css", "text/css"],
     ["/_/field.js", "text/javascript"],
     ["/_/one-time-code.js", "text/javascript"],
-    ["/_/setup.js", "text/javascript"],
+    ["/_/start.js", "text/javascript"],
+    ["/_/login.js", "text/javascript"],
+    ["/_/argon2.js", "text/javascript"],
     ["/_/panel.js", "text/javascript"],
     ["/_/theme.js", "text/javascript"],
     ["/_/AlloRound.woff2", "font/woff2"],
@@ -45,9 +47,9 @@ describe("web assets", () => {
 
 describe("page shell", () => {
   it("is CSP-compatible", () => {
-    const html = page({ title: "A <b>", body: '<p class="x">hi</p>', script: "setup" });
+    const html = page({ title: "A <b>", body: '<p class="x">hi</p>', script: "start" });
     expect(html).toContain('<meta name="color-scheme" content="dark">');
-    expect(html).toContain(`<script src="${assetURL("one-time-code.js")}" defer></script><script src="${assetURL("setup.js")}" defer></script>`);
+    expect(html).toContain(`<script src="${assetURL("one-time-code.js")}" defer></script><script src="${assetURL("start.js")}" defer></script>`);
     expect(html).toContain("A &lt;b&gt;");
     expect(html).not.toMatch(/<script(?![^>]*\ssrc=)/);
     expect(html).not.toMatch(/<style/);
@@ -76,8 +78,8 @@ describe("theme", () => {
     expect(css).toContain("@media (prefers-color-scheme:light){:root[data-theme=system]{--canvas:#f1f3f5;");
   });
 
-  it("setup, join and other non-panel pages never load the panel theme", () => {
-    for (const html of [page({ title: "Set up", body: "", script: "setup" }), page({ title: "Join", body: "" })]) {
+  it("start, join and other non-panel pages never load the panel theme", () => {
+    for (const html of [page({ title: "Set up", body: "", script: "start" }), page({ title: "Join", body: "" })]) {
       expect(html).toContain('<meta name="color-scheme" content="dark">');
       expect(html).not.toContain("theme.js");
       expect(html).not.toContain("data-theme");

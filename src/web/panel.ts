@@ -10,7 +10,7 @@ import { backupBytes, dateStamp, lastBackupAt } from "../backup.ts";
 import { normalisePublicURL, type Signups } from "../config.ts";
 import { HttpError, MAX_BODY_BYTES, errorFrom, json } from "../http.ts";
 import type { Env } from "../index.ts";
-import { cancelInvite, createInvite, listInvites } from "../invites.ts";
+import { cancelInvite, createInvite, displayCode, listInvites } from "../invites.ts";
 import { LIMIT_SQL, NO_LIMIT } from "../limits.ts";
 import {
   changeOwnerPassword,
@@ -23,6 +23,7 @@ import {
   ownerInfo,
   requireOwner,
   signIn,
+  usesAccount,
   signOut,
   startTotp,
 } from "../owner.ts";
@@ -52,10 +53,10 @@ const SESSION_IDLE_MS = 30 * DAY;
 const SESSION_MAX_MS = 90 * DAY;
 const MAX_LABEL = 64;
 const ID_RE = /^[0-9a-f-]{36}$/;
-const CODE_RE = /^[A-Za-z0-9]{1,32}$/;
+const CODE_RE = /^[A-Za-z0-9-]{1,40}$/;
 
 const CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; " +
+  "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; " +
   "form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const SECURITY: Record<string, string> = {
   "content-security-policy": CSP,
@@ -399,7 +400,7 @@ async function newInvite(req: Request, env: Env, actor: string, b: Record<string
 }
 
 async function removeInvite(env: Env, actor: string, code: string): Promise<Response> {
-  const row = await env.DB.prepare("SELECT label FROM invites WHERE code = ?").bind(code).first<{ label: string }>();
+  const row = await env.DB.prepare("SELECT label FROM invites WHERE code = ?").bind(code.replace(/-/g, "")).first<{ label: string }>();
   cancelInvite(env, code);
   await audit(env, actor, "invite_cancel", null, { label: row?.label ?? "" }).run();
   return json({ ok: true });
@@ -407,7 +408,7 @@ async function removeInvite(env: Env, actor: string, code: string): Promise<Resp
 
 /** The whole database, after the owner confirms with their password (and code). It holds every account's hashes and wrapped keys. */
 async function downloadBackup(req: Request, env: Env, actor: string, b: Record<string, unknown>): Promise<Response> {
-  await confirmOwner(env, req, { password: b.password, code: b.code });
+  await confirmOwner(env, req, { password: b.password, authKey: b.authKey, code: b.code });
   const file = backupBytes(env);
   await audit(env, actor, "backup.download", null).run();
   return new Response(file, {
@@ -509,6 +510,8 @@ async function api(req: Request, env: Env, path: string, url: URL): Promise<Resp
     return removeInvite(env, actor, r[1]);
   }
   if (m !== "POST") throw notFound();
+  // The older admin login's password and authenticator: gone once the panel signs in with the Tessh account.
+  if (path.startsWith("owner/") && path !== "owner/sessions/end-others" && (await usesAccount(env))) throw notFound();
   switch (path) {
     case "settings":
       return saveSettings(env, actor, b);
@@ -576,8 +579,8 @@ async function ownerCode(env: Env, origin: string): Promise<OwnerConnect | null>
     .bind(new Date().toISOString())
     .first<{ code: string }>();
   if (!r) return null;
-  const link = ownerJoinLink(env, origin, r.code);
-  return { code: r.code, link, qr: qrSVG(link) };
+  const link = ownerJoinLink(env, origin, displayCode(r.code));
+  return { code: displayCode(r.code), link, qr: qrSVG(link) };
 }
 
 function health(env: Env, origin: string): Health {
@@ -593,7 +596,7 @@ async function pages(req: Request, env: Env, path: string, url: URL): Promise<st
   const { tokenHash } = await requireOwner(env, req);
   const origin = originFor(req, env);
   const host = new URL(origin).host;
-  const owner = (await ownerInfo(env)) ?? { email: "", totp: false };
+  const owner = (await ownerInfo(env)) ?? { kind: "account" as const, email: "", totp: false };
   const ctx: PanelContext = { env, origin, host, counts: await sidebarCounts(env), now: Date.now(), ownerEmail: owner.email };
   if (path === "") {
     const list = await people(env, host);
@@ -637,7 +640,7 @@ async function login(req: Request, env: Env): Promise<Response> {
   if (req.method === "POST") {
     checkWrite(req, [new URL(originFor(req, env)).origin]);
     const b = await body(req);
-    const { cookie } = await signIn(env, req, { email: b.email, password: b.password, code: b.code });
+    const { cookie } = await signIn(env, req, { email: b.email, password: b.password, authKey: b.authKey, code: b.code, backup_code: b.backup_code });
     return json({ ok: true }, 200, { "set-cookie": cookie });
   }
   if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError("invalid_request", 405, "Method not allowed", undefined, { allow: "GET, HEAD, POST" });
@@ -647,7 +650,9 @@ async function login(req: Request, env: Env): Promise<Response> {
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
   }
-  return html(req, renderLogin(env));
+  const account = await usesAccount(env);
+  const legacyLeft = !!(await env.DB.prepare("SELECT 1 FROM owner WHERE id = 1").first());
+  return html(req, renderLogin(env, account ? "account" : "legacy", account && legacyLeft));
 }
 
 const html = (req: Request, page: string, status = 200) =>

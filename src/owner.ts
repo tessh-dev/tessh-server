@@ -1,5 +1,7 @@
-// The owner's web sign-in: a scrypt password, cookie sessions and an optional authenticator app.
-// Only hashes are stored: the password hash, and a SHA-256 of each session token.
+// The owner's web sign-in: their Tessh account (the browser derives the auth key from the master password, as the
+// apps do, so the password never reaches the server) with its two-step sign-in, then cookie sessions.
+// Servers set up before that keep a separate admin login (a scrypt password and an optional authenticator) until
+// the owner makes their Tessh account; it is retired then. Only hashes are stored.
 import { createHash, randomBytes, scrypt, timingSafeEqual as bytesEqual } from "node:crypto";
 import { normaliseEmail } from "./accounts.ts";
 import { HttpError, clientIP, limitKey } from "./http.ts";
@@ -9,6 +11,8 @@ import type { Env } from "./index.ts";
 import { originFor } from "./settings.ts";
 import { qrSVG } from "./qr.ts";
 import { base32Encode, matchStep, open, seal } from "./totp.ts";
+import { decodeBase64, sha256Hex, timingSafeEqualHex } from "./auth.ts";
+import { isEnabled, parseFactor, requireSecondFactor } from "./two-step.ts";
 
 const COOKIE = "tessh_owner";
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -134,40 +138,6 @@ interface OwnerRow {
 const loadOwner = (env: Env) =>
   env.DB.prepare("SELECT email, password_hash, totp_secret, totp_last_step FROM owner WHERE id = 1").first<OwnerRow>();
 
-/** Makes the owner. Only when there is none, or while an owner-scope setup code is live (then it resets the password, the authenticator and every session). */
-export async function createOwner(env: Env, email: string, password: string): Promise<void> {
-  const e = normaliseEmail(email);
-  checkPassword(password);
-  const existing = await env.DB.prepare("SELECT 1 FROM owner WHERE id = 1").first();
-  const reset = env.SETUP?.scope === "owner" && Date.now() <= env.SETUP.expiresAt;
-  if (existing && !reset) throw new HttpError("conflict", 409, "This server already has an owner");
-  const hash = await hashPassword(password);
-  const now = new Date().toISOString();
-  try {
-    if (existing) {
-      await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE owner SET email = ?, password_hash = ?, totp_secret = NULL, totp_last_step = NULL, updated_at = ? WHERE id = 1",
-        ).bind(e, hash, now),
-        env.DB.prepare("DELETE FROM owner_sessions"),
-      ]);
-    } else {
-      // A concurrent first sign-up hits the primary key and fails here.
-      await env.DB.prepare(
-        "INSERT INTO owner (id, email, password_hash, totp_secret, totp_last_step, created_at, updated_at) VALUES (1, ?, ?, NULL, NULL, ?, ?)",
-      )
-        .bind(e, hash, now, now)
-        .run();
-    }
-  } catch (err) {
-    if (!existing && err instanceof Error && /UNIQUE constraint|PRIMARY KEY/i.test(err.message)) {
-      throw new HttpError("conflict", 409, "This server already has an owner");
-    }
-    throw err;
-  }
-  env.OWNER_TOTP_PENDING = null;
-}
-
 // ---- Authenticator ----
 
 /** The link an authenticator app takes; `account` is the name it shows under "Tessh Server". */
@@ -221,7 +191,11 @@ export async function disableTotp(env: Env, req: Request, input: { password: unk
  * Re-checks the owner before something sensitive: the password and, when the authenticator is on, a fresh code.
  * Wrong answers count against the caller's address like sign-in does (429 when there are too many).
  */
-export async function confirmOwner(env: Env, req: Request, input: { password: unknown; code?: unknown }): Promise<void> {
+export async function confirmOwner(env: Env, req: Request, input: { password?: unknown; authKey?: unknown; code?: unknown }): Promise<void> {
+  if (await usesAccount(env)) {
+    await checkAccount(env, req, input as Record<string, unknown>, false);
+    return;
+  }
   const refund = reserve(limitKey(clientIP(req)));
   let failed = false;
   try {
@@ -273,10 +247,81 @@ export async function changeOwnerPassword(env: Env, req: Request, keepHash: stri
   ]);
 }
 
-/** The owner's email and whether the authenticator is on; null before setup made an owner. */
-export async function ownerInfo(env: Env): Promise<{ email: string; totp: boolean } | null> {
+/**
+ * Who signs in to the panel. `account`: the owner's Tessh account (its email; `totp` is its two-step sign-in).
+ * `legacy`: the separate admin login a server set up before had, until the owner makes their Tessh account.
+ * Null when there is neither.
+ */
+export async function ownerInfo(env: Env): Promise<{ kind: "account" | "legacy"; email: string; totp: boolean } | null> {
+  const u = await ownerAccount(env);
+  if (u) return { kind: "account", email: u.email, totp: await isEnabled(env, u.id) };
   const o = await loadOwner(env);
-  return o ? { email: o.email, totp: o.totp_secret !== null } : null;
+  return o ? { kind: "legacy", email: o.email, totp: o.totp_secret !== null } : null;
+}
+
+/** The owner's Tessh account, or null before there is one. */
+async function ownerAccount(env: Env): Promise<{ id: string; email: string; auth_hash: string } | null> {
+  const id = env.SETTINGS.ownerUserId;
+  if (!id) return null;
+  return env.DB.prepare("SELECT id, email, auth_hash FROM users WHERE id = ?").bind(id).first<{ id: string; email: string; auth_hash: string }>();
+}
+
+/** Whether the panel signs in with the owner's Tessh account (else the older admin login). */
+export async function usesAccount(env: Env): Promise<boolean> {
+  return (await ownerAccount(env)) !== null || !(await loadOwner(env));
+}
+
+const AUTH_KEY_ZERO = "0".repeat(64);
+
+async function authKeyHash(key: unknown): Promise<string> {
+  const bytes = typeof key === "string" ? decodeBase64(key) : null;
+  return bytes && bytes.length === 32 ? sha256Hex(bytes) : AUTH_KEY_ZERO;
+}
+
+/**
+ * The owner account's second step, when it is on. No code: `code_required` (not a failure, the page asks for it).
+ * A wrong code is `invalid_code`, counted on the account like the apps' sign-in.
+ */
+async function accountSecondStep(env: Env, userId: string, input: Record<string, unknown>): Promise<void> {
+  if (!(await isEnabled(env, userId))) return;
+  const f = { code: typeof input.code === "string" && input.code !== "" ? input.code : undefined, backup_code: input.backup_code };
+  let factor;
+  try {
+    factor = parseFactor(f);
+  } catch {
+    throw new HttpError("invalid_code", 401, "Invalid code");
+  }
+  if (!factor) throw new HttpError("code_required", 401, "Enter a code from your authenticator app");
+  await requireSecondFactor(env, userId, f);
+}
+
+/** Checks the owner account's email and derived auth key (and second step). Wrong ones count against the address. */
+async function checkAccount(env: Env, req: Request, input: Record<string, unknown>, checkEmail: boolean): Promise<string> {
+  const refund = reserve(limitKey(clientIP(req)));
+  let failed = false;
+  try {
+    const u = await ownerAccount(env);
+    let email: string | null = null;
+    try {
+      email = normaliseEmail(input.email);
+    } catch {
+      email = null;
+    }
+    const keyOK = timingSafeEqualHex(await authKeyHash(input.authKey), u?.auth_hash ?? AUTH_KEY_ZERO);
+    if (!u || !keyOK || (checkEmail && email !== u.email)) {
+      failed = true;
+      throw checkEmail ? wrongLogin() : new HttpError("invalid_credentials", 401, "Wrong password");
+    }
+    try {
+      await accountSecondStep(env, u.id, input);
+    } catch (e) {
+      if (e instanceof HttpError && e.code === "invalid_code") failed = true;
+      throw e;
+    }
+    return u.id;
+  } finally {
+    if (!failed) refund();
+  }
 }
 
 // ---- Sessions ----
@@ -314,7 +359,17 @@ export async function createOwnerSession(env: Env, req: Request): Promise<string
   return cookieValue(token, isSecure(req), SESSION_MS / 1000);
 }
 
-export async function signIn(env: Env, req: Request, input: { email: unknown; password: unknown; code?: unknown }): Promise<{ cookie: string }> {
+export async function signIn(
+  env: Env,
+  req: Request,
+  input: { email: unknown; password?: unknown; authKey?: unknown; code?: unknown; backup_code?: unknown },
+): Promise<{ cookie: string }> {
+  if (await usesAccount(env)) {
+    await checkAccount(env, req, input as Record<string, unknown>, true);
+    // The older admin login, if this server still had one, stops working now.
+    await env.DB.prepare("DELETE FROM owner").run();
+    return { cookie: await createOwnerSession(env, req) };
+  }
   const now = Date.now();
   const refund = reserve(limitKey(clientIP(req)), now);
   let failed = false;

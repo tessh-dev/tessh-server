@@ -1,5 +1,6 @@
-// The request handler: `/v1/*` is the sync API, `/setup` the browser setup, `/admin` the owner's panel, everything
-// else is the public key pages (`/<username>`, `/<username>/install.sh`, ...). `/join/<code>` is the invite page.
+// The request handler: `/v1/*` is the sync API, `/start` the setup link's page, `/admin` the owner's panel,
+// everything else is the public key pages (`/<username>`, `/<username>/install.sh`, ...). `/join/<code>` is the
+// invite page.
 import { accountRoutes } from "./accounts.ts";
 import type { Signups } from "./config.ts";
 import type { Database } from "./db.ts";
@@ -10,7 +11,7 @@ import { recoveryRoutes } from "./recovery.ts";
 import { syncRoutes } from "./sync.ts";
 import { serveAsset, serveRootIcon } from "./web/assets.ts";
 import { panelRoutes } from "./web/panel.ts";
-import { setupRoutes } from "./web/setup.ts";
+import { startRoutes } from "./web/start.ts";
 import { twoStepRoutes } from "./two-step.ts";
 import type { Release } from "./updates.ts";
 import { HttpError, error, errorFrom, json } from "./http.ts";
@@ -33,8 +34,6 @@ export interface Env {
   INSTANCE_ID: string;
   /** The live setup code (hash only) while the server is not set up. Memory only. */
   SETUP?: { hash: string; expiresAt: number; scope: "full" | "owner" } | null;
-  /** The browser that typed the setup code: a hash of its token, bound to that code. Memory only. */
-  SETUP_SESSION?: { hash: string; codeHash: string; expiresAt: number; totp: { secret: Uint8Array; expiresAt: number } | null } | null;
   /** An authenticator being enrolled for the owner, until confirmed or expired. Memory only. */
   OWNER_TOTP_PENDING?: { secret: Uint8Array; expiresAt: number } | null;
   /** The daily update check: whether it runs (UPDATE_CHECK=false turns it off) and the newer release it found, if any. Memory only. */
@@ -51,16 +50,25 @@ export interface Env {
   DATA_DIR?: string;
 }
 
-/** For the apps' "Custom server" check. */
+/** A setup code from the log is live: first setup, or an owner reset. */
+export const setupLive = (env: Env, now = Date.now()): boolean => !!env.SETUP && now <= env.SETUP.expiresAt;
+
+/**
+ * For the apps' "Custom server" check. Before setup the server reads as closed with its owner still to make, so
+ * every app shows its code field, where the setup code goes. `setUp` stays true: the apps finish setup now.
+ */
 export function serverInfo(req: Request, env: Env) {
+  const setup = setupLive(env);
   return {
     name: env.SERVER_NAME,
     version: env.VERSION,
-    signups: env.SIGNUPS,
+    signups: env.SETTINGS.setupDone ? env.SIGNUPS : "closed",
     keysURL: originFor(req, env),
-    setUp: env.SETTINGS.setupDone,
-    /** Set up, but the owner has not made their own Tessh account yet. */
-    ownerPending: env.SETTINGS.setupDone && !env.SETTINGS.ownerUserId,
+    setUp: true,
+    /** No owner account yet, or a setup code is live to make a new one. */
+    ownerPending: !env.SETTINGS.ownerUserId || setup,
+    /** The code field takes the setup code from the server's log. */
+    setupCode: setup,
     instance: env.INSTANCE_ID,
   };
 }
@@ -81,13 +89,14 @@ async function api(req: Request, env: Env): Promise<Response> {
   return error("not_found", 404, "Not found");
 }
 
-/** While the server is not set up only the setup flow, its assets and the two public probes are served. */
+/** While the server is not set up only the setup page, its assets, the probes and making the owner account are served. */
+const BEFORE_SETUP = new Set(["/v1/health", "/v1/server", "/v1/prelogin", "/v1/register"]);
 function notSetUp(req: Request, pathname: string): Response | null {
-  if (pathname === "/setup" || pathname.startsWith("/setup/") || pathname.startsWith("/_/")) return null;
-  if (pathname === "/v1/health" || pathname === "/v1/server") return null;
+  if (pathname === "/start" || pathname.startsWith("/start/") || pathname.startsWith("/_/")) return null;
+  if (BEFORE_SETUP.has(pathname)) return null;
   if (pathname === "/v1" || pathname.startsWith("/v1/")) return error("not_set_up", 503, "This server isn't set up yet");
   const wantsHTML = (req.method === "GET" || req.method === "HEAD") && (req.headers.get("accept") ?? "").includes("text/html");
-  if (wantsHTML) return new Response(null, { status: 302, headers: { location: "/setup" } });
+  if (wantsHTML) return new Response(null, { status: 302, headers: { location: "/start" } });
   return new Response("This server isn't set up yet\n", { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } });
 }
 
@@ -102,7 +111,9 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     }
     if (pathname.startsWith("/_/")) return serveAsset(req) ?? error("not_found", 404, "Not found");
     if (pathname === "/v1" || pathname.startsWith("/v1/")) return await api(req, env);
-    if (pathname === "/setup" || pathname.startsWith("/setup/")) return await setupRoutes(req, env);
+    if (pathname === "/start" || pathname.startsWith("/start/")) return await startRoutes(req, env);
+    // The browser setup this server used to have: its address now opens the setup page.
+    if (pathname === "/setup" || pathname.startsWith("/setup/")) return new Response(null, { status: 302, headers: { location: "/start" } });
     if (pathname === "/admin" || pathname.startsWith("/admin/")) return await panelRoutes(req, env);
     if (pathname.startsWith("/join/")) return await joinRoutes(req, env);
     return await keysHost(req, env);

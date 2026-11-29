@@ -111,11 +111,12 @@ describe("settings", () => {
     expect(originFor(new Request("https://sync.test:8443/a"), makeEnv({ PUBLIC_URL: null }))).toBe("https://sync.test:8443");
   });
 
-  it("/v1/server reports setUp and a per-boot instance", async () => {
+  it("/v1/server: before setup it reads as closed with the owner still to make, and a per-boot instance", async () => {
     const db = freshDB();
-    const env = makeEnv({ DB: db, SETTINGS: loadSettings(db, {}) });
+    const env = makeEnv({ DB: db, SETTINGS: loadSettings(db, {}), SIGNUPS: "open" });
+    env.SETUP = { hash: "x", expiresAt: Date.now() + 60_000, scope: "full" };
     const body = (await (await handle(new Request("https://x.test/v1/server"), env)).json()) as Record<string, unknown>;
-    expect(body).toMatchObject({ setUp: false, name: "Test server" });
+    expect(body).toMatchObject({ setUp: true, signups: "closed", ownerPending: true, setupCode: true, name: "Test server" });
     expect(body.instance).toMatch(/^[0-9a-f]{16}$/);
     expect(body.keysURL).toBe("https://keys.test");
   });

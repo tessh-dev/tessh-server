@@ -16,20 +16,22 @@
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/tessh-dev/tessh-server/main/docker-compose.yml
 docker compose up -d
-docker compose logs tessh-server   # prints your setup code
+docker compose logs tessh-server   # prints your setup link
 ```
 
-Open `http://<this machine>:8080/setup`, type the code, and finish in the browser.
+Open the setup link from the log and press **Open in Tessh** (or scan its QR code with your phone). The app
+makes your Tessh account, and that account owns the server: it also signs you in to the admin page at
+`/admin`. No app nearby? Type the server's address and the code from the log under **Your own server ›
+Create account**.
+
 Put it behind HTTPS before anyone signs in: [reverse proxy examples](docs/install.md).
 
-| 1. Type the setup code | 2. Done: share invite links |
-|---|---|
-| ![Setup code](docs/screenshots/setup-code.png) | ![Setup finished](docs/screenshots/setup-ready.png) |
+![The setup link's page](docs/screenshots/setup-start.png)
 
 ## Connect the apps
 
-Choose **Self-hosted** when signing in to Tessh. You type the address and your code; everyone else just
-opens their invite link.
+Choose **Your own server** when signing in to Tessh. Everyone you invite just opens their invite link, or
+types the address and their invite code (any case, the dash is optional).
 
 | Invite page | Your public key page |
 |---|---|

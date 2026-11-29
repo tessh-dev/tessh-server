@@ -1,3 +1,5 @@
+import { registerBody } from "./helpers.ts";
+import { createOwner } from "./helpers.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { start, type App } from "../src/app.ts";
 import { RESET_OWNER_MESSAGE, runCli } from "../src/cli.ts";
 import { handle } from "../src/index.ts";
-import { createOwner } from "../src/owner.ts";
+
 import { Database } from "../src/db.ts";
 
 const dirs: string[] = [];
@@ -61,33 +63,24 @@ describe("reset-owner", () => {
     expect(app.env.SETTINGS.setupDone).toBe(true);
     expect(app.env.SETTINGS.resetOwnerRequested).toBe(false);
     expect(flag(dir)).toBe("0");
-    expect(logs.join("\n")).toMatch(/Owner login reset[\s\S]*Setup code {2}[A-Z0-9]{4}-[A-Z0-9]{4}/);
+    const text = logs.join("\n");
+    expect(text).toMatch(/Owner reset[\s\S]*\/start#[A-Z0-9]{8}[\s\S]*Tessh app: {2}[A-Z0-9]{4}-[A-Z0-9]{4}/);
 
-    // Members keep syncing; only /setup serves the owner flow.
+    // Members keep syncing; the app reads the server as waiting for an owner, and the code makes a new one.
     const account = await handle(new Request("http://x.test/v1/account"), app.env);
     expect(account.status).toBe(401);
-    const base = "http://x.test";
-    const code = /Setup code {2}([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(logs.join("\n"))![1];
-    const codePage = await handle(new Request(`${base}/setup`, { headers: { accept: "text/html" } }), app.env);
-    expect(codePage.status).toBe(200);
-    expect(await codePage.text()).toContain("Set up your server");
-    const post = (path: string, body: unknown, cookie = "") =>
-      handle(
-        new Request(`${base}${path}`, {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-tessh-owner": "1", origin: base, cookie, "x-tessh-client-ip": "1.1.1.1" },
-          body: JSON.stringify(body),
-        }),
-        app.env,
-      );
-    const unlocked = await post("/setup/api/code", { code });
-    expect(unlocked.status).toBe(200);
-    const cookie = unlocked.headers.getSetCookie()[0].split(";")[0];
-    const owner = await handle(new Request(`${base}/setup`, { headers: { accept: "text/html", cookie } }), app.env);
-    const html = await owner.text();
-    expect(html).toContain('data-step="owner"');
-    expect(html).not.toContain("Your server");
-    expect((await post("/setup/api/server", { name: "X", address: "https://x.example.com" }, cookie)).status).toBe(404);
+    const info = (await (await handle(new Request("http://x.test/v1/server"), app.env)).json()) as Record<string, unknown>;
+    expect(info).toMatchObject({ ownerPending: true, setupCode: true });
+    const code = /Tessh app: {2}([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(text)![1];
+    const r = await handle(
+      new Request("http://x.test/v1/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(registerBody("new@example.com", { invite: code })) }),
+      app.env,
+    );
+    expect(r.status, await r.clone().text()).toBe(201);
+    expect(app.env.SETTINGS.ownerUserId).toBeTruthy();
+    expect(app.env.SETUP).toBeNull();
+    // The old admin login is gone.
+    expect(app.env.DB.prepare("SELECT COUNT(*) AS n FROM owner").execSync<{ n: number }>().results[0].n).toBe(0);
   });
 
   it("an unfinished setup keeps its normal code and just drops the flag", async () => {
