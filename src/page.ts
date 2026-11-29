@@ -327,7 +327,7 @@ ${iconLinks()}
 ${main}
 </main>
 <footer>
-  <span class="made">${MARK}<span>Key page by <a href="https://tessh.dev">Tessh</a>, SSH for Mac and iPhone</span></span>
+  <span class="made">${MARK}<span>Key page by <a href="https://tessh.dev">Tessh</a>, SSH for Mac, Windows and iPhone</span></span>
   ${nav}
 </footer>
 </div>
