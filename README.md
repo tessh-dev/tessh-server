@@ -5,7 +5,7 @@
 <h1 align="center">Tessh Server</h1>
 
 <p align="center">
-  Run your own sync server for <a href="https://tessh.dev">Tessh</a>, the SSH app for Mac and iPhone.<br>
+  Run your own sync server for <a href="https://tessh.dev">Tessh</a>, the SSH app for Mac, Windows and iPhone.<br>
   One Docker container. One SQLite file. End-to-end encrypted.
 </p>
 
