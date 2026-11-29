@@ -351,6 +351,9 @@
     d.showModal();
     return d;
   }
+  // A dialog marked data-auto opens as the page loads (the welcome over a new server's Overview).
+  const auto = $('dialog[data-auto]');
+  if (auto) auto.showModal();
   $$('dialog form[data-api]').forEach((f) => {
     const box = $('[data-otp]', f);
     if (!box) { wireForm(f); return; }

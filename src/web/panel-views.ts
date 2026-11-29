@@ -346,11 +346,11 @@ export function renderOverview(ctx: PanelContext, o: Overview, x: OverviewExtras
     middle = `${x.owner ? "" : `${cap("Your own apps")}${connectCard(ctx, x.ownerConnect)}`}${cap("Team", ["/admin/team", "All"])}<div class="rows">${rows}</div>`;
   }
   const u = updateStatus(ctx.env);
-  const inner = `${ctx.env.SETTINGS.welcomePending ? welcomeCard(ctx) : ""}${u.kind === "update" ? updateCard(ctx, u.release) : ""}${heroTile(ctx, o, x)}
+  const inner = `${u.kind === "update" ? updateCard(ctx, u.release) : ""}${heroTile(ctx, o, x)}
 ${middle}
 ${cap("Recent activity", ["/admin/activity", "All"])}
 ${eventRows(o.recent, ctx.now)}`;
-  return layout(ctx, "overview", { title: "Overview", sub: whoLine(ctx, o.people) }, inner);
+  return layout(ctx, "overview", { title: "Overview", sub: whoLine(ctx, o.people) }, inner, ctx.env.SETTINGS.welcomePending ? welcomeDialog(ctx) : "");
 }
 
 export function renderDevices(ctx: PanelContext, owner: Person | null, connect: OwnerConnect | null): string {
@@ -534,14 +534,20 @@ function serverRows(ctx: PanelContext): string {
 <div class="srow"><div><b>Storage per person</b>${isSolo(ctx.env) ? "" : "<small>Change one person in Team</small>"}</div><div>${storage}</div></div>`;
 }
 
-/** The one-time card on a new server's Overview: the defaults setup picked, to check once. Looks good dismisses it. */
-function welcomeCard(ctx: PanelContext): string {
-  return `${cap("Welcome")}<section class="rows wel" aria-labelledby="wel-title">
-<div class="welhd"><b id="wel-title">Your server is ready</b><p>These are the defaults it picked. Check them once; Settings has them all later.</p></div>
+/**
+ * The one-time welcome on a new server's Overview: a dialog over the blurred page (panel.js opens `data-auto` on
+ * load) with the defaults setup picked, editable in place, until Looks good. Closed another way, it's back next visit.
+ */
+function welcomeDialog(ctx: PanelContext): string {
+  return `
+<dialog class="dlg wel" data-dialog="welcome" data-auto aria-labelledby="wel-title">
+<h4 id="wel-title">Your server is ready</h4>
+<p class="cap">These are the defaults it picked. Check them once; Settings has them all later.</p>
+<div class="rows">
 ${serverRows(ctx)}
-<div class="welft"><small>Changes save as you go.</small>${action("Looks good", { method: "POST", path: "/admin/api/welcome", then: "/admin", primary: true })}</div>
-</section>
-`;
+</div>
+<div class="welft"><small>Changes save as you go.</small>${action("Looks good", { method: "POST", path: "/admin/api/welcome", then: "/admin", primary: true }).replace("<button ", "<button autofocus ")}</div>
+</dialog>`;
 }
 
 export function renderSettings(ctx: PanelContext, owner: { kind: "account" | "legacy"; email: string; totp: boolean }, sessions: OwnerSessionInfo[]): string {
