@@ -2,7 +2,7 @@
 // P-256 key, and in v2 also its ML-KEM-768 key. Spec: docs/superpowers/specs/2026-11-25-device-approval-design.md. The
 // server never does crypto on the payload: publicKey, kemPublicKey, approverPublicKey, kemCiphertext and sealedPayload
 // are stored and handed over as they came.
-import { DEVICE_PLATFORMS, accountView, b64Field, invalid, normaliseEmail, obj, parseDevice, sessionStatements } from "./accounts.ts";
+import { accountView, b64Field, invalid, normaliseEmail, obj, parseDevice, sessionStatements } from "./accounts.ts";
 import { authenticate, encodeBase64, isGuardFailure, randomBase64Url32, sha256Hex, timingSafeEqualHex } from "./auth.ts";
 import type { Statement } from "./db.ts";
 import { HttpError, clientIP, json, limitKey, readJSON } from "./http.ts";
