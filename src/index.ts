@@ -5,6 +5,7 @@ import { accountRoutes } from "./accounts.ts";
 import { approvalRoutes } from "./approvals.ts";
 import type { Signups } from "./config.ts";
 import type { Database } from "./db.ts";
+import { panelRequestRoutes } from "./panel-requests.ts";
 import { passkeyRoutes } from "./passkeys.ts";
 import { keypageRoutes } from "./keypage.ts";
 import { joinRoutes } from "./web/join.ts";
@@ -72,6 +73,10 @@ export function serverInfo(req: Request, env: Env) {
     /** The code field takes the setup code from the server's log. */
     setupCode: setup,
     instance: env.INSTANCE_ID,
+    /** Passkey sign-up, sign-in and management (`/v1/passkeys/*`). */
+    passkeys: true,
+    /** Device approval (`/v1/approvals*`), and the owner panel's app requests through it. */
+    approvals: true,
   };
 }
 
@@ -86,6 +91,7 @@ async function api(req: Request, env: Env): Promise<Response> {
     (await accountRoutes(req, env)) ??
     (await passkeyRoutes(req, env)) ??
     (await approvalRoutes(req, env)) ??
+    (await panelRequestRoutes(req, env)) ??
     (await recoveryRoutes(req, env)) ??
     (await syncRoutes(req, env)) ??
     (await keypageRoutes(req, env));

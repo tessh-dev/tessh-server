@@ -41,7 +41,7 @@ describe("node:http server", () => {
     expect(h.status).toBe(200);
     expect(await h.json()).toEqual({ ok: true });
     const s = (await (await fetch(`${api}/v1/server`)).json()) as Record<string, string>;
-    expect(s).toMatchObject({ name: "Tessh", signups: "closed", keysURL: "https://sync.example.com" });
+    expect(s).toMatchObject({ name: "Tessh", signups: "closed", keysURL: "https://sync.example.com", passkeys: true, approvals: true });
     expect(s.version).toMatch(/^\d+\.\d+\.\d+/);
   });
 

@@ -2,13 +2,17 @@
 // P-256 key, and in v2 also its ML-KEM-768 key. Spec: docs/superpowers/specs/2026-11-25-device-approval-design.md. The
 // server never does crypto on the payload: publicKey, kemPublicKey, approverPublicKey, kemCiphertext and sealedPayload
 // are stored and handed over as they came.
+import { canonicalCode, newCode } from "./approval-code.ts";
 import { accountView, b64Field, invalid, normaliseEmail, obj, parseDevice, sessionStatements } from "./accounts.ts";
 import { authenticate, encodeBase64, isGuardFailure, randomBase64Url32, sha256Hex, timingSafeEqualHex } from "./auth.ts";
 import type { Statement } from "./db.ts";
 import { HttpError, clientIP, json, limitKey, readJSON } from "./http.ts";
 import type { Env } from "./index.ts";
 import { assertCanSignIn } from "./limits.ts";
+import { lookupPanelRequest } from "./panel-requests.ts";
 import { requireReauth } from "./passkeys.ts";
+
+export { canonicalCode };
 
 export const APPROVAL_TTL_MS = 10 * 60_000;
 /** An approval that lands near the end still gets this long to be picked up. */
@@ -22,28 +26,10 @@ const SEALED_MIN = 12 + 16 + 1; // nonce + tag + at least one byte
 const SEALED_MAX = 1024;
 const POLL_TOKEN_RE = /^tap_[A-Za-z0-9_-]{43}$/;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const enc = new TextEncoder();
 
 const notFound = () => new HttpError("not_found", 404, "No such request");
 const limited = (msg = "Too many requests, try again later") => new HttpError("rate_limited", 429, msg);
-
-/** 8 Crockford base32 characters from 40 random bits, shown as `XXXX-XXXX`. */
-function newCode(): { display: string; canonical: string } {
-  const b = crypto.getRandomValues(new Uint8Array(5));
-  let n = 0n;
-  for (const x of b) n = (n << 8n) | BigInt(x);
-  let s = "";
-  for (let i = 7; i >= 0; i--) s += CROCKFORD[Number((n >> BigInt(i * 5)) & 31n)];
-  return { display: `${s.slice(0, 4)}-${s.slice(4)}`, canonical: s };
-}
-
-/** Deliberately looser than the clients on non-ASCII input (JS case folding and `\s`). Uppercase, drop `-` and whitespace, O→0, I/L→1; null unless exactly 8 alphabet characters remain. */
-export function canonicalCode(v: string): string | null {
-  const s = v.toUpperCase().replace(/[-\s]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
-  if (s.length !== 8 || [...s].some((c) => !CROCKFORD.includes(c))) return null;
-  return s;
-}
 
 /** Uncompressed SEC1 P-256 point, base64url without padding: 65 bytes, 0x04 first, and on the curve. */
 async function parsePublicKey(v: unknown, name: string): Promise<string> {
@@ -269,9 +255,14 @@ async function lookup(req: Request, env: Env): Promise<Response> {
         .bind(a.userId, await sha256Hex(canonical), nowIso)
         .first<{ id: string; device_name: string; device_platform: string; city: string | null; country: string | null; created_at: string; expires_at: string; public_key: string; kem_public_key: string | null }>()
     : null;
-  if (!r) throw new HttpError("not_found", 404, "No request matches that code");
+  // Not a device: the owner panel's "Use the Tessh app" requests share the code space, for the owner's session only.
+  // Anyone else gets the same not-found, and the attempt stays counted, so panel codes lock like device codes.
+  const panel = !r && canonical ? await lookupPanelRequest(env, a.userId, canonical, nowIso) : null;
+  if (!r && !panel) throw new HttpError("not_found", 404, "No request matches that code");
   await env.DB.prepare("DELETE FROM approval_lookup_failures WHERE id = ?").bind(mine!.id).run();
+  if (!r) return json(panel);
   return json({
+    kind: "device",
     requestId: r.id,
     deviceName: r.device_name,
     devicePlatform: r.device_platform,

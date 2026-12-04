@@ -247,16 +247,24 @@ export async function changeOwnerPassword(env: Env, req: Request, keepHash: stri
   ]);
 }
 
+export interface OwnerInfo {
+  kind: "account" | "legacy";
+  email: string;
+  totp: boolean;
+  /** False for a passkey-only Tessh account: nothing in the panel can take a password then. */
+  password: boolean;
+}
+
 /**
  * Who signs in to the panel. `account`: the owner's Tessh account (its email; `totp` is its two-step sign-in).
  * `legacy`: the separate admin login a server set up before had, until the owner makes their Tessh account.
  * Null when there is neither.
  */
-export async function ownerInfo(env: Env): Promise<{ kind: "account" | "legacy"; email: string; totp: boolean } | null> {
+export async function ownerInfo(env: Env): Promise<OwnerInfo | null> {
   const u = await ownerAccount(env);
-  if (u) return { kind: "account", email: u.email, totp: await isEnabled(env, u.id) };
+  if (u) return { kind: "account", email: u.email, totp: await isEnabled(env, u.id), password: u.auth_hash !== "" };
   const o = await loadOwner(env);
-  return o ? { kind: "legacy", email: o.email, totp: o.totp_secret !== null } : null;
+  return o ? { kind: "legacy", email: o.email, totp: o.totp_secret !== null, password: true } : null;
 }
 
 /** The owner's Tessh account, or null before there is one. */

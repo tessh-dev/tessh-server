@@ -160,7 +160,7 @@ describe("lookup", () => {
     const res = await lookupReq(u.token, s.code);
     expect(res.status).toBe(200);
     const r = (await res.json()) as any;
-    expect(r).toMatchObject({ requestId: s.requestId, deviceName: "Bob's PC", devicePlatform: "windows", city: null, country: null, publicKey: pk, expiresAt: s.expiresAt });
+    expect(r).toMatchObject({ kind: "device", requestId: s.requestId, deviceName: "Bob's PC", devicePlatform: "windows", city: null, country: null, publicKey: pk, expiresAt: s.expiresAt });
     expect(Date.parse(r.createdAt)).toBeLessThanOrEqual(Date.now());
     // Forgiving input: lowercase, no dash, O for 0 and I/L for 1.
     const loose = s.code.replace("-", " ").toLowerCase();

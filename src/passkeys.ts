@@ -24,7 +24,7 @@ const hits = new Map<string, { count: number; since: number }>();
 export const resetPasskeyLimits = (): void => hits.clear();
 
 /** Unauthenticated routes that write a row per call: 20 per minute per address. Skipped outside the HTTP server (no address). */
-function limitByIp(req: Request): void {
+export function limitByIp(req: Request): void {
   const ip = clientIP(req);
   if (ip === "unknown") return;
   const key = limitKey(ip);
