@@ -675,8 +675,9 @@ async function login(req: Request, env: Env): Promise<Response> {
   const account = await usesAccount(env);
   const legacyLeft = !!(await env.DB.prepare("SELECT 1 FROM owner WHERE id = 1").first());
   // The Tessh app can approve once the owner's account exists.
-  const app = account && (await ownerInfo(env))?.kind === "account";
-  return html(req, renderLogin(env, account ? "account" : "legacy", account && legacyLeft, app));
+  const info = account ? await ownerInfo(env) : null;
+  const app = info?.kind === "account";
+  return html(req, renderLogin(env, account ? "account" : "legacy", account && legacyLeft, app, !app || info.password));
 }
 
 /**

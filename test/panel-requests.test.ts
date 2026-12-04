@@ -342,6 +342,22 @@ describe("panel views", () => {
     expect(maintenance).toContain('id="backup-pw"');
   });
 
+  it("the sign-in page leads with the Tessh app for a passkey-only owner, and is unchanged for a password owner", async () => {
+    const withPw = await (await panel("GET", "/admin/login")).text();
+    expect(withPw).toContain('id="password"');
+    expect(withPw).toContain('class="btn ghost grow" data-app-request="login"');
+    const was = await env.DB.prepare("SELECT auth_hash FROM users WHERE id = ?").bind(owner.userId).first<{ auth_hash: string }>();
+    await env.DB.prepare("UPDATE users SET auth_hash = '' WHERE id = ?").bind(owner.userId).run();
+    try {
+      const login = await (await panel("GET", "/admin/login")).text();
+      expect(login).toContain('class="btn primary grow" data-app-request="login"');
+      expect(login).not.toContain('id="password"');
+      expect(login).not.toContain("master password");
+    } finally {
+      await env.DB.prepare("UPDATE users SET auth_hash = ? WHERE id = ?").bind(was!.auth_hash, owner.userId).run();
+    }
+  });
+
   it("a passkey-only owner gets no password actions, and is told the Tessh app manages them", async () => {
     const cookie = await ownerCookie();
     const was = await env.DB.prepare("SELECT auth_hash FROM users WHERE id = ?").bind(owner.userId).first<{ auth_hash: string }>();

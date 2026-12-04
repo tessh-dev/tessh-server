@@ -692,9 +692,12 @@ function appRequestBlock(): string {
 }
 
 /** `app`: offer "Use the Tessh app" (the owner's Tessh account exists to approve it). */
-export function renderLogin(env: Env, mode: "account" | "legacy", retiring = false, app = false): string {
+export function renderLogin(env: Env, mode: "account" | "legacy", retiring = false, app = false, withPassword = true): string {
   const account = mode === "account";
-  const intro = account
+  const appOnly = account && app && !withPassword;
+  const intro = appOnly
+    ? `<p class="sub">The admin page for ${esc(env.SETTINGS.name)}. Your Tessh account signs in with a passkey, so approve this sign-in in the Tessh app.</p>`
+    : account
     ? `<p class="sub">The admin page for ${esc(env.SETTINGS.name)}. Use your Tessh account: the same email and master password as in the app.</p>${
         retiring
           ? `<div class="note2"><b>One login now.</b> Sign in with your Tessh account, the one you use in the app. Your old admin password stops working once you have.</div>`
@@ -705,8 +708,10 @@ export function renderLogin(env: Env, mode: "account" | "legacy", retiring = fal
   const body = `<main class="moment"><canvas data-field="moment" aria-hidden="true"></canvas>
 <form class="ocard" data-api="/admin/login" data-then="/admin" data-login${account ? " data-derive" : ""} novalidate>${MARK}
 <h3>Sign in</h3>
-${intro}
-<div class="fg">
+${intro}${
+    appOnly
+      ? `<div class="acts"><button type="button" class="btn primary grow" data-app-request="login">Use the Tessh app</button></div>${appRequestBlock()}<p class="err" role="alert" hidden></p>`
+      : `<div class="fg">
 <div class="fr"><label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="username" spellcheck="false" autofocus></div>
 <div class="fr"><label for="password">${account ? "Master password" : "Password"}</label><input id="password" name="password" type="password" required autocomplete="current-password"></div>
 </div>
@@ -715,6 +720,7 @@ ${intro}
 <div class="acts"><button class="btn primary grow" type="submit">Sign in</button></div>
 ${account ? `<p class="cap center">Your password stays in this browser: it works out the key itself, like the app does.</p>` : ""}${
     app ? `<div class="acts"><button type="button" class="btn ghost grow" data-app-request="login">Use the Tessh app</button></div>${appRequestBlock()}` : ""
+  }`
   }
 </form></main>`;
   return page({ title: `Sign in · ${env.SETTINGS.name}`, body, script: "panel" });

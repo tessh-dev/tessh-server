@@ -386,9 +386,13 @@
       $('[data-app-status]', box).textContent = 'Waiting for the app…';
       box.hidden = false;
       const expires = Date.parse(r.expiresAt);
+      let finalPolled = false;
       const expired = () => stop('This request expired. Start again.');
       const tick = async () => {
-        if (Date.now() >= expires) return expired();
+        // The server gives an approval 60 s grace past expiresAt: ask once more after it before giving up.
+        const late = Date.now() >= expires;
+        if (late && finalPolled) return expired();
+        if (late) finalPolled = true;
         let p;
         try {
           p = await call('POST', '/admin/app-request/poll', { id: r.id, pollToken: r.pollToken });
@@ -396,7 +400,7 @@
           return x.code === 'not_found' ? expired() : stop(x.message);
         }
         if (!timer) return; // stopped while asking
-        if (p.status === 'pending') { timer = setTimeout(tick, POLL_MS); return; }
+        if (p.status === 'pending' && !late) { timer = setTimeout(tick, POLL_MS); return; }
         if (p.status === 'denied') return stop('Declined in the app.');
         if (p.status !== 'approved') return expired();
         stop('Approved');
