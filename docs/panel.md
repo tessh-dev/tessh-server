@@ -6,6 +6,9 @@ Open `/admin` and sign in with your Tessh account: the email and master password
 code from your authenticator, if two-step sign-in is on). The page works out the key from your password in
 the browser, the same way the apps do, so the password never reaches the server.
 
+Or choose **Use the Tessh app**: the page shows a code, and you approve it in the app (Account → Sign in a new
+device). It works with or without a password, so it's the way in if your account uses a passkey only.
+
 A server set up with an older version kept a separate admin login. It keeps working until you make your
 Tessh account with the owner code on the Overview page; after your first sign-in with that account it stops.
 

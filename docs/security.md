@@ -8,7 +8,9 @@
 - **Always use HTTPS** in front of the server. Sign-in tokens and the owner session travel in headers and
   cookies. Setup warns you when the address isn't HTTPS.
 - **Protect the owner login.** Use a long password and turn on the authenticator code. Panel writes are
-  refused from other sites, and downloading a backup or turning the authenticator off needs the owner password (and code) again.
+  refused from other sites, and downloading a backup needs the owner password (and code) again, or an approval in the Tessh app, which stands in for the two-step check. Turning the authenticator off needs the password (and code).
+- **Passkeys** work through the Tessh apps only, using the shared passkey for `tessh.dev`; there are no browser passkeys on your server's own domain. Passkey sign-in is tied to the server's public address (`PUBLIC_URL`, or the address saved at setup). If you change it, the apps must use the new address, or passkey sign-in fails.
+- **"Use the Tessh app" requests** are limited per client address. If your reverse proxy doesn't send `X-Forwarded-For`, every client shares one address, so anyone can keep replacing the owner's pending request.
 - **Rate limits.** Password and two-step attempts are limited per account (10 per 15 minutes), recovery
   code attempts more tightly (5 per hour). Owner sign-ins allow 5 failures per address in 15 minutes, and
   after 200 failures from all addresses together everyone waits out the 15 minutes. Wrong invite codes, at sign-up
