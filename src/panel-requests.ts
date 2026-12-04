@@ -3,7 +3,6 @@
 // words and approves with a fresh password or passkey check. The panel's poll then signs the browser in (`login`) or
 // hands it a one-use grant the backup download takes in place of the password (`backup`). Approval stands in for
 // two-step: it needs the owner's signed-in device and a fresh check there.
-// Spec: docs/superpowers/specs/2026-12-04-self-host-passkeys-design.md, "Owner panel: Sign in with the Tessh app".
 import { obj } from "./accounts.ts";
 import { newCode } from "./approval-code.ts";
 import { authenticate, randomBase64Url32, sha256Hex, timingSafeEqualHex } from "./auth.ts";

@@ -1,5 +1,5 @@
 // Device approval: a signed-in device hands a new device the vault key, sealed end to end to the new device's
-// P-256 key, and in v2 also its ML-KEM-768 key. Spec: docs/superpowers/specs/2026-11-25-device-approval-design.md. The
+// P-256 key, and in v2 also its ML-KEM-768 key. The
 // server never does crypto on the payload: publicKey, kemPublicKey, approverPublicKey, kemCiphertext and sealedPayload
 // are stored and handed over as they came.
 import { canonicalCode, newCode } from "./approval-code.ts";
