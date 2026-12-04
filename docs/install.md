@@ -9,6 +9,8 @@ and `X-Forwarded-Host`, which both examples below send. Set `PUBLIC_URL` to the 
 address. The part after `#` is the setup code; browsers never send it to the server, so it stays out of the
 proxy's access log.
 
+The proxy must also send `X-Forwarded-For` (both examples do), or every client shares the proxy's address for rate limits.
+
 If the proxy runs on the same machine, change the compose port to `"127.0.0.1:8080:8080"` so the server is
 only reachable through it.
 

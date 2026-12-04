@@ -301,6 +301,28 @@ describe("limits nobody can use to lock the owner out", () => {
     await env.DB.prepare("DELETE FROM panel_requests").run();
   });
 
+  it("at the bound, room comes from the busiest addresses: an address with a single request keeps it", async () => {
+    await env.DB.prepare("DELETE FROM panel_requests").run();
+    const mine = await make("login", undefined, "10.124.0.1");
+    // Newer pending sign-ins from addresses holding 3 each, filling the bound.
+    const later = new Date(Date.now() + 1000).toISOString();
+    const expires = new Date(Date.now() + 5 * 60_000).toISOString();
+    const fill = [];
+    for (let i = 0; i < LOGIN_PENDING_MAX - 1; i++) {
+      fill.push(
+        env.DB.prepare(
+          "INSERT INTO panel_requests (id, code_hash, poll_hash, purpose, check_words, user_agent, ip, status, created_at, expires_at) VALUES (?, ?, 'x', 'login', 'a b c d', '', ?, 'pending', ?, ?)",
+        ).bind(crypto.randomUUID(), `busy-${i}-${crypto.randomUUID()}`, `10.125.${Math.floor(i / 3) >> 8}.${Math.floor(i / 3) & 255}:${Math.floor(i / 3)}`, later, expires),
+      );
+    }
+    await env.DB.batch(fill);
+    for (let k = 0; k < 3; k++) await make("login", undefined, `10.126.0.${k + 1}`);
+    expect(await j(await poll(mine))).toEqual({ status: "pending" });
+    const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM panel_requests WHERE purpose = 'login' AND status = 'pending'").first<{ n: number }>())!.n;
+    expect(n).toBe(LOGIN_PENDING_MAX);
+    await env.DB.prepare("DELETE FROM panel_requests").run();
+  });
+
   it("backup requests have their own small cap and never count against sign-ins", async () => {
     const cookie = await ownerCookie();
     for (let i = 0; i < 5; i++) await make("backup", cookie);

@@ -23,10 +23,11 @@ export const PER_ADDRESS = 3;
 /** Pending backup requests (owner session only): a new one replaces the oldest. */
 const BACKUP_PENDING = 3;
 /**
- * A memory bound on pending sign-in requests across the server. Never a refusal: past it, the oldest pending sign-in
- * requests make room, so no caller (signed in or not) can stop a new request being made.
+ * A memory bound on pending sign-in requests across the server. Never a refusal: past it, room is made from the
+ * addresses holding the most pending requests first (oldest first within each), so an owner's single request goes last
+ * and no caller (signed in or not) can stop a new request being made.
  */
-export const LOGIN_PENDING_MAX = 500;
+export const LOGIN_PENDING_MAX = 5000;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const POLL_TOKEN_RE = /^tpr_[A-Za-z0-9_-]{43}$/;
 const GRANT_RE = /^tpg_[A-Za-z0-9_-]{43}$/;
@@ -47,6 +48,20 @@ async function ownerAccount(env: Env): Promise<{ id: string; email: string } | n
   if (!id) return null;
   return env.DB.prepare("SELECT id, email FROM users WHERE id = ?").bind(id).first<{ id: string; email: string }>();
 }
+
+/**
+ * Past LOGIN_PENDING_MAX - 1 pending sign-ins, deletes the surplus from the busiest addresses first, oldest first
+ * within each. LIMIT is clamped at 0 (a negative LIMIT would mean no limit).
+ */
+const dropBusiest = (env: Env) =>
+  env.DB.prepare(
+    `DELETE FROM panel_requests WHERE id IN (
+       SELECT p.id FROM panel_requests p
+         JOIN (SELECT ip, COUNT(*) AS n FROM panel_requests WHERE status = 'pending' AND purpose = 'login' GROUP BY ip) c ON c.ip = p.ip
+        WHERE p.status = 'pending' AND p.purpose = 'login'
+        ORDER BY c.n DESC, p.created_at ASC, p.rowid ASC
+        LIMIT max(0, (SELECT COUNT(*) FROM panel_requests WHERE status = 'pending' AND purpose = 'login') - ?))`,
+  ).bind(LOGIN_PENDING_MAX - 1);
 
 const sweep = (env: Env, nowIso: string) => env.DB.prepare("DELETE FROM panel_requests WHERE expires_at <= ?").bind(nowIso).run();
 
@@ -73,7 +88,7 @@ export async function createPanelRequest(env: Env, req: Request, purpose: unknow
   await env.DB.batch(
     purpose === "backup"
       ? [dropOldest("purpose = 'backup'", BACKUP_PENDING)]
-      : [dropOldest("purpose = 'login' AND ip = ?", PER_ADDRESS, ip), dropOldest("purpose = 'login'", LOGIN_PENDING_MAX)],
+      : [dropOldest("purpose = 'login' AND ip = ?", PER_ADDRESS, ip), dropBusiest(env)],
   );
 
   const id = crypto.randomUUID();
