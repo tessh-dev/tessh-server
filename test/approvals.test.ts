@@ -319,7 +319,7 @@ describe("approve and handover", () => {
 
 describe("deny", () => {
   it("marks the request denied", async () => {
-    const { s, token, userId } = await setup();
+    const { s, token } = await setup();
     expect((await denyReq(token, s.requestId)).status).toBe(204);
     expect(await (await pollReq(s)).json()).toEqual({ status: "denied" });
     expect((await approveReq(token, s.requestId)).status).toBe(404);
