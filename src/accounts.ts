@@ -45,10 +45,10 @@ export function b64Field(v: unknown, name: string, len?: number): string {
   return v as string;
 }
 
-export function parseDevice(v: unknown): { name: string; platform: string } {
+export function parseDevice(v: unknown, platforms: readonly string[] = ["macos", "ios", "web"]): { name: string; platform: string } {
   const d = obj(v, "device");
   if (typeof d.name !== "string" || d.name.length < 1 || d.name.length > 64) throw invalid("Invalid device name");
-  if (d.platform !== "macos" && d.platform !== "ios" && d.platform !== "web") throw invalid("Invalid device platform");
+  if (typeof d.platform !== "string" || !platforms.includes(d.platform)) throw invalid("Invalid device platform");
   return { name: d.name, platform: d.platform };
 }
 
@@ -461,7 +461,7 @@ async function changePassword(req: Request, env: Env): Promise<Response> {
 }
 
 export function deleteUserStatements(env: Env, userId: string): Statement[] {
-  return ["recovery_tokens", "login_challenges", "webauthn_challenges", "passkeys", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"]
+  return ["approval_lookup_failures", "approvals", "recovery_tokens", "login_challenges", "webauthn_challenges", "passkeys", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"]
     .map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId))
     // The failure tables have no FK (keyed by email), so they must go before the users row does.
     .concat(

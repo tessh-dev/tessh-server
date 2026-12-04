@@ -1,0 +1,547 @@
+{
+  "codes" : {
+    "display" : [
+      {
+        "input" : "K7QM4TXP",
+        "output" : "K7QM-4TXP"
+      },
+      {
+        "input" : "K7QM-4TXP",
+        "output" : "K7QM-4TXP"
+      },
+      {
+        "input" : "k7qm-4txp",
+        "output" : "K7QM-4TXP"
+      },
+      {
+        "input" : " k7qm 4txp\n",
+        "output" : "K7QM-4TXP"
+      },
+      {
+        "input" : "K7QM--4TXP",
+        "output" : "K7QM-4TXP"
+      },
+      {
+        "input" : "\tK7-QM-4T-XP\r\n",
+        "output" : "K7QM-4TXP"
+      },
+      {
+        "input" : "ILO0-il1o",
+        "output" : "1100-1110"
+      },
+      {
+        "input" : "K7QM4TX",
+        "output" : "K7QM4TX"
+      },
+      {
+        "input" : "K7QM4TXPQ",
+        "output" : "K7QM4TXPQ"
+      },
+      {
+        "input" : "K7QU-4TXP",
+        "output" : "K7QU-4TXP"
+      },
+      {
+        "input" : "K7QM*4TXP",
+        "output" : "K7QM*4TXP"
+      },
+      {
+        "input" : "K7QM–4TXP",
+        "output" : "K7QM–4TXP"
+      },
+      {
+        "input" : "K7QM-4TXP ",
+        "output" : "K7QM-4TXP "
+      },
+      {
+        "input" : "ı7QM-4TXP",
+        "output" : "ı7QM-4TXP"
+      },
+      {
+        "input" : "Ｋ7QM-4TXP",
+        "output" : "Ｋ7QM-4TXP"
+      },
+      {
+        "input" : "",
+        "output" : ""
+      },
+      {
+        "input" : "--------",
+        "output" : "--------"
+      },
+      {
+        "input" : "bad",
+        "output" : "bad"
+      }
+    ],
+    "normalise" : [
+      {
+        "input" : "K7QM4TXP",
+        "output" : "K7QM4TXP"
+      },
+      {
+        "input" : "K7QM-4TXP",
+        "output" : "K7QM4TXP"
+      },
+      {
+        "input" : "k7qm-4txp",
+        "output" : "K7QM4TXP"
+      },
+      {
+        "input" : " k7qm 4txp\n",
+        "output" : "K7QM4TXP"
+      },
+      {
+        "input" : "K7QM--4TXP",
+        "output" : "K7QM4TXP"
+      },
+      {
+        "input" : "\tK7-QM-4T-XP\r\n",
+        "output" : "K7QM4TXP"
+      },
+      {
+        "input" : "ILO0-il1o",
+        "output" : "11001110"
+      },
+      {
+        "input" : "K7QM4TX",
+        "output" : null
+      },
+      {
+        "input" : "K7QM4TXPQ",
+        "output" : null
+      },
+      {
+        "input" : "K7QU-4TXP",
+        "output" : null
+      },
+      {
+        "input" : "K7QM*4TXP",
+        "output" : null
+      },
+      {
+        "input" : "K7QM–4TXP",
+        "output" : null
+      },
+      {
+        "input" : "K7QM-4TXP ",
+        "output" : null
+      },
+      {
+        "input" : "ı7QM-4TXP",
+        "output" : null
+      },
+      {
+        "input" : "Ｋ7QM-4TXP",
+        "output" : null
+      },
+      {
+        "input" : "",
+        "output" : null
+      },
+      {
+        "input" : "--------",
+        "output" : null
+      }
+    ],
+    "typing" : [
+      {
+        "input" : "",
+        "output" : ""
+      },
+      {
+        "input" : "k",
+        "output" : "K"
+      },
+      {
+        "input" : "k7q",
+        "output" : "K7Q"
+      },
+      {
+        "input" : "k7qm",
+        "output" : "K7QM"
+      },
+      {
+        "input" : "k7qm4",
+        "output" : "K7QM-4"
+      },
+      {
+        "input" : "K7QM-",
+        "output" : "K7QM"
+      },
+      {
+        "input" : "K7QM-4TXP",
+        "output" : "K7QM-4TXP"
+      },
+      {
+        "input" : "K7QM-4TXP-XX",
+        "output" : "K7QM-4TXP"
+      },
+      {
+        "input" : "ku7",
+        "output" : "K7"
+      },
+      {
+        "input" : "k7 qm4t",
+        "output" : "K7QM-4T"
+      },
+      {
+        "input" : "ilo",
+        "output" : "110"
+      }
+    ]
+  },
+  "keys" : {
+    "approver" : {
+      "privateKeyHex" : "a39bf130846dc5d9f2b0cebe52ed5afed06a790d7545cb9a48b44c44aa973911",
+      "publicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "publicKeyHex" : "04ec676cfda0e5fb4e078fcf5669adeb99808b2c2e0a0ce86f700d8d423794fd6f28ec525b3f2ef3d7105b421727c034193e66ca3737ddc81905395a7dec0284cd"
+    },
+    "other" : {
+      "privateKeyHex" : "6c82940abeae0cf86d97d8aa1c062b8756f3006d864726d028da57f84335bcfe",
+      "publicKey" : "BFEbt95rIrSwqwnzFk9MDU7SWH2fZvG12pi1h3LM0zQW4gcX42COts_RBOS68V_e8Ka5DDKIf_Hn5r_3wbADPkE",
+      "publicKeyHex" : "04511bb7de6b22b4b0ab09f3164f4c0d4ed2587d9f66f1b5da98b58772ccd33416e20717e3608eb6cfd104e4baf15fdef0a6b90c32887ff1e7e6bff7c1b0033e41"
+    },
+    "requester" : {
+      "privateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "publicKey" : "BFIzvIUMt5H4HXCKQTOTdYzLqgDHDNLPby3aTybljwvUBHT3M4FJAAnBAElLvnfxArrxjy7S1zxschlAnurYBqQ",
+      "publicKeyHex" : "045233bc850cb791f81d708a413393758ccbaa00c70cd2cf6f2dda4f26e58f0bd40474f73381490009c100494bbe77f102baf18f2ed2d73c6c7219409eead806a4"
+    }
+  },
+  "labels" : {
+    "hkdfInfo" : "tessh approval v1",
+    "phrase" : "tessh approval phrase v1"
+  },
+  "open" : [
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : null,
+      "name" : "ok",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jw",
+      "vaultKeyHex" : "37e73c1330b0ce791840d4851e0862a627df6b4ede833bc8e621c4ce55ebbd05"
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : null,
+      "name" : "ok: keys reordered, whitespace, an unknown key",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo2/QrjAm0hRw5Dv08oXOORzlQbsBMWh1S9Zyk+u/YMc4pO1CwdjO7EBRLnGvMFfVsIbSoVk/N3p46+ewl2eku2ffgTo6BS6zsj1CEQmu9VDJGnlSTD1q56PI3E7Vsi7Cd7eRG0=",
+      "vaultKeyHex" : "37e73c1330b0ce791840d4851e0862a627df6b4ede833bc8e621c4ce55ebbd05"
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0=",
+      "error" : "badPublicKey",
+      "name" : "approver key with base64 padding",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jw",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "openFailed",
+      "name" : "tampered ciphertext",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLS4/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jw",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "openFailed",
+      "name" : "tampered tag",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jx",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "openFailed",
+      "name" : "tampered nonce",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AQECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jw",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "openFailed",
+      "name" : "truncated",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQX",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "openFailed",
+      "name" : "not base64",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "!!!!",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "openFailed",
+      "name" : "wrong requestId",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6d",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jw",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "openFailed",
+      "name" : "wrong request key",
+      "requesterPrivateKeyHex" : "6c82940abeae0cf86d97d8aa1c062b8756f3006d864726d028da57f84335bcfe",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jw",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BFEbt95rIrSwqwnzFk9MDU7SWH2fZvG12pi1h3LM0zQW4gcX42COts_RBOS68V_e8Ka5DDKIf_Hn5r_3wbADPkE",
+      "error" : "openFailed",
+      "name" : "wrong approver key",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jw",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "A-xnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1v",
+      "error" : "badPublicKey",
+      "name" : "approver key compressed",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jw",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChMw",
+      "error" : "badPublicKey",
+      "name" : "approver key off the curve",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jw",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "7Gds_aDl-04Hj89Waa3rmYCLLC4KDOhvcA2NQjeU_W8o7FJbPy7z1xBbQhcnwDQZPmbKNzfdyBkFOVp97AKEzQ",
+      "error" : "badPublicKey",
+      "name" : "approver key 64 bytes (no 0x04)",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jw",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "badPayload",
+      "name" : "payload v 2",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqGxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dhuBhMN9wxggid/F3yuN5W2",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "badPayload",
+      "name" : "payload v as a string",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqW2Atf28b61NMGX6EowV27JpqJiBMBsxj23cMmi5icDjh+PbMofJHzm7kPW8wRVao39KWb/KS8xmL6rpj4efonTAheNjy32MFiwEMdF0k=",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "badPayload",
+      "name" : "payload without vaultKey",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFlI5qK3EHmlyfQjxoXek8Rsw=",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "badPayload",
+      "name" : "payload vaultKey 31 bytes",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5SmW2dgemqWOBX7x8NOEscGuY910",
+      "vaultKeyHex" : null
+    },
+    {
+      "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "error" : "badPayload",
+      "name" : "payload not JSON",
+      "requesterPrivateKeyHex" : "6d85155a47edcaca4730cd78a6eef34cd9bbdc4b699b062267078dee99804ec7",
+      "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+      "sealedPayload" : "AAECAwQFBgcICQoLR5CsIu/D/5tgkZN//Q0M84LmVQ==",
+      "vaultKeyHex" : null
+    }
+  ],
+  "phrase" : [
+    {
+      "digestHex" : "d7f52c7e88290c1439ec7fe9c10462fbf54a9ff6a5d80129f5871ba9a600456c",
+      "indices" : [
+        1727,
+        1355,
+        253,
+        130
+      ],
+      "name" : "requester",
+      "publicKey" : "BFIzvIUMt5H4HXCKQTOTdYzLqgDHDNLPby3aTybljwvUBHT3M4FJAAnBAElLvnfxArrxjy7S1zxschlAnurYBqQ",
+      "words" : [
+        "subject",
+        "practice",
+        "cabbage",
+        "aware"
+      ]
+    },
+    {
+      "digestHex" : "510aa5325196e699e0636c75a8ee9ae85c572472f4c1996e5a1dec6387e96edd",
+      "indices" : [
+        648,
+        681,
+        612,
+        1305
+      ],
+      "name" : "approver",
+      "publicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "words" : [
+        "extra",
+        "festival",
+        "erode",
+        "permit"
+      ]
+    },
+    {
+      "digestHex" : "c66bab2289ffabd5a71e9731731fbeaa6fe593765120e6e1b81798055125e806",
+      "indices" : [
+        1587,
+        746,
+        1605,
+        159
+      ],
+      "name" : "other",
+      "publicKey" : "BFEbt95rIrSwqwnzFk9MDU7SWH2fZvG12pi1h3LM0zQW4gcX42COts_RBOS68V_e8Ka5DDKIf_Hn5r_3wbADPkE",
+      "words" : [
+        "shoe",
+        "front",
+        "silly",
+        "become"
+      ]
+    },
+    {
+      "digestHex" : "2ee71e55f792d714970e7903350ee7af169eaed191563cbec6939d195f9f3aa7",
+      "indices" : [
+        375,
+        455,
+        1195,
+        1913
+      ],
+      "name" : "scalar 1",
+      "publicKey" : "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU",
+      "words" : [
+        "confirm",
+        "decline",
+        "nice",
+        "upset"
+      ]
+    }
+  ],
+  "publicKeys" : [
+    {
+      "input" : "BFIzvIUMt5H4HXCKQTOTdYzLqgDHDNLPby3aTybljwvUBHT3M4FJAAnBAElLvnfxArrxjy7S1zxschlAnurYBqQ",
+      "name" : "uncompressed",
+      "valid" : true
+    },
+    {
+      "input" : "BFIzvIUMt5H4HXCKQTOTdYzLqgDHDNLPby3aTybljwvUBHT3M4FJAAnBAElLvnfxArrxjy7S1zxschlAnurYBqQ=",
+      "name" : "padded",
+      "valid" : false
+    },
+    {
+      "input" : "A-xnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1v",
+      "name" : "compressed",
+      "valid" : false
+    },
+    {
+      "input" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChMw",
+      "name" : "off the curve",
+      "valid" : false
+    },
+    {
+      "input" : "UjO8hQy3kfgdcIpBM5N1jMuqAMcM0s9vLdpPJuWPC9QEdPczgUkACcEASUu-d_ECuvGPLtLXPGxyGUCe6tgGpA",
+      "name" : "64 bytes",
+      "valid" : false
+    },
+    {
+      "input" : "BFIzvIUMt5H4HXCKQTOTdYzLqgDHDNLPby3aTybljwvUBHT3M4FJAAnBAElLvnfxArrxjy7S1zxschlAnurYBqQA",
+      "name" : "66 bytes",
+      "valid" : false
+    },
+    {
+      "input" : "",
+      "name" : "empty",
+      "valid" : false
+    },
+    {
+      "input" : "**",
+      "name" : "not base64",
+      "valid" : false
+    },
+    {
+      "input" : "BOxnbP2g5ftOB4/PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+      "name" : "standard base64 alphabet",
+      "valid" : false
+    }
+  ],
+  "seal" : {
+    "aadHex" : "746573736820617070726f76616c20763136663961336332652d316234642d346538662d396137632d356432653166306233613663",
+    "approverPublicKey" : "BOxnbP2g5ftOB4_PVmmt65mAiywuCgzob3ANjUI3lP1vKOxSWz8u89cQW0IXJ8A0GT5myjc33cgZBTlafewChM0",
+    "ecdhHex" : "441f4b6db9a26eebe86440ae09c4d5b1c4e41f5bed4be3a03e91f24c773d8b2f",
+    "hkdfInfoHex" : "746573736820617070726f76616c207631045233bc850cb791f81d708a413393758ccbaa00c70cd2cf6f2dda4f26e58f0bd40474f73381490009c100494bbe77f102baf18f2ed2d73c6c7219409eead806a404ec676cfda0e5fb4e078fcf5669adeb99808b2c2e0a0ce86f700d8d423794fd6f28ec525b3f2ef3d7105b421727c034193e66ca3737ddc81905395a7dec0284cd",
+    "hkdfSaltHex" : "36663961336332652d316234642d346538662d396137632d356432653166306233613663",
+    "nonceHex" : "000102030405060708090a0b",
+    "payload" : "{\"v\":1,\"vaultKey\":\"N+c8EzCwznkYQNSFHghipiffa07egzvI5iHEzlXrvQU=\"}",
+    "requestId" : "6f9a3c2e-1b4d-4e8f-9a7c-5d2e1f0b3a6c",
+    "requestIdHex" : "36663961336332652d316234642d346538662d396137632d356432653166306233613663",
+    "sealedHex" : "000102030405060708090a0b4a8feb05fa85c50b0598c5f7d5f4176de66bc129b20b89afca150c8a01e7eaf9318990872f187025b33e7396a5cdec5f44dd22168a4ad897b2deba92e54196d9d832e522aa58b99fa5552bc6804f239270",
+    "sealedPayload" : "AAECAwQFBgcICQoLSo/rBfqFxQsFmMX31fQXbeZrwSmyC4mvyhUMigHn6vkxiZCHLxhwJbM+c5alzexfRN0iFopK2Jey3rqS5UGW2dgy5SKqWLmfpVUrxoBPI5Jw",
+    "sharedKeyHex" : "64737fe6c3f305998b732c6a7adfc5af8d85c08f2f1e2c59e5a518ea22d4092a",
+    "vaultKeyHex" : "37e73c1330b0ce791840d4851e0862a627df6b4ede833bc8e621c4ce55ebbd05"
+  },
+  "wordlist" : {
+    "count" : 2048,
+    "file" : "bip39-english.txt",
+    "samples" : [
+      {
+        "index" : 0,
+        "word" : "abandon"
+      },
+      {
+        "index" : 1,
+        "word" : "ability"
+      },
+      {
+        "index" : 1023,
+        "word" : "lend"
+      },
+      {
+        "index" : 2046,
+        "word" : "zone"
+      },
+      {
+        "index" : 2047,
+        "word" : "zoo"
+      }
+    ],
+    "sha256" : "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
+  }
+}

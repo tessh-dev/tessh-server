@@ -2,6 +2,7 @@
 // everything else is the public key pages (`/<username>`, `/<username>/install.sh`, ...). `/join/<code>` is the
 // invite page.
 import { accountRoutes } from "./accounts.ts";
+import { approvalRoutes } from "./approvals.ts";
 import type { Signups } from "./config.ts";
 import type { Database } from "./db.ts";
 import { passkeyRoutes } from "./passkeys.ts";
@@ -84,6 +85,7 @@ async function api(req: Request, env: Env): Promise<Response> {
     (await twoStepRoutes(req, env)) ??
     (await accountRoutes(req, env)) ??
     (await passkeyRoutes(req, env)) ??
+    (await approvalRoutes(req, env)) ??
     (await recoveryRoutes(req, env)) ??
     (await syncRoutes(req, env)) ??
     (await keypageRoutes(req, env));
