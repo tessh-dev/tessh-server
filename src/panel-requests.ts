@@ -7,7 +7,7 @@
 import { obj } from "./accounts.ts";
 import { newCode } from "./approval-code.ts";
 import { authenticate, randomBase64Url32, sha256Hex, timingSafeEqualHex } from "./auth.ts";
-import { HttpError, json, readJSON } from "./http.ts";
+import { HttpError, clientIP, json, limitKey, readJSON } from "./http.ts";
 import type { Env } from "./index.ts";
 import { createOwnerSession } from "./owner.ts";
 import { limitByIp, requireReauth } from "./passkeys.ts";
@@ -18,8 +18,15 @@ export const PANEL_REQUEST_TTL_MS = 5 * 60_000;
 export type PanelPurpose = "login" | "backup";
 /** An approval that lands near the end still gets this long to be picked up. */
 const HANDOVER_GRACE_MS = 60_000;
-/** Live requests across the server: enough for any owner, small enough that nobody can fill the table. */
-const MAX_LIVE = 50;
+/** Pending sign-in requests one address can hold: a new one replaces its oldest. */
+export const PER_ADDRESS = 3;
+/** Pending backup requests (owner session only): a new one replaces the oldest. */
+const BACKUP_PENDING = 3;
+/**
+ * A memory bound on pending sign-in requests across the server. Never a refusal: past it, the oldest pending sign-in
+ * requests make room, so no caller (signed in or not) can stop a new request being made.
+ */
+export const LOGIN_PENDING_MAX = 500;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const POLL_TOKEN_RE = /^tpr_[A-Za-z0-9_-]{43}$/;
 const GRANT_RE = /^tpg_[A-Za-z0-9_-]{43}$/;
@@ -50,12 +57,24 @@ const sweep = (env: Env, nowIso: string) => env.DB.prepare("DELETE FROM panel_re
 export async function createPanelRequest(env: Env, req: Request, purpose: unknown): Promise<Response> {
   if (purpose !== "login" && purpose !== "backup") throw new HttpError("invalid_request", 400, "Invalid purpose");
   if (!(await ownerAccount(env))) throw new HttpError("not_found", 404, "Make your Tessh account first");
-  limitByIp(req);
+  // Sign-in requests are open to anyone: 20 a minute per address. A backup request already needs the owner's session.
+  if (purpose === "login") limitByIp(req);
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   await sweep(env, nowIso);
-  const live = await env.DB.prepare("SELECT COUNT(*) AS n FROM panel_requests").first<{ n: number }>();
-  if ((live?.n ?? 0) >= MAX_LIVE) throw new HttpError("rate_limited", 429, "Too many requests, try again in a few minutes");
+  const ip = limitKey(clientIP(req));
+  // Only pending rows count, and every cap makes room by dropping the oldest instead of refusing: approved, used and
+  // denied rows can't crowd anyone out, and nobody can fill the table to lock the owner out of the panel.
+  const dropOldest = (where: string, keep: number, ...args: string[]) =>
+    env.DB.prepare(
+      `DELETE FROM panel_requests WHERE id IN (SELECT id FROM panel_requests WHERE status = 'pending' AND ${where} ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?)`,
+    ).bind(...args, keep - 1);
+  // Backup requests need the owner's session, so only their own cap applies: sign-ins never push them out.
+  await env.DB.batch(
+    purpose === "backup"
+      ? [dropOldest("purpose = 'backup'", BACKUP_PENDING)]
+      : [dropOldest("purpose = 'login' AND ip = ?", PER_ADDRESS, ip), dropOldest("purpose = 'login'", LOGIN_PENDING_MAX)],
+  );
 
   const id = crypto.randomUUID();
   const pollToken = "tpr_" + randomBase64Url32();
@@ -67,10 +86,10 @@ export async function createPanelRequest(env: Env, req: Request, purpose: unknow
     const code = newCode();
     try {
       await env.DB.prepare(
-        `INSERT INTO panel_requests (id, code_hash, poll_hash, purpose, check_words, user_agent, status, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+        `INSERT INTO panel_requests (id, code_hash, poll_hash, purpose, check_words, user_agent, ip, status, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
       )
-        .bind(id, await sha256Hex(code.canonical), await sha256Hex(pollToken), purpose, words.join(" "), agent, nowIso, expiresAt)
+        .bind(id, await sha256Hex(code.canonical), await sha256Hex(pollToken), purpose, words.join(" "), agent, ip, nowIso, expiresAt)
         .run();
       return json({ id, code: code.display, checkWords: words, pollToken, expiresAt });
     } catch (e) {

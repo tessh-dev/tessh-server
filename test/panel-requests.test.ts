@@ -3,6 +3,7 @@
 // then signs the browser in or hands it a one-use backup grant.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetOwnerAttempts } from "../src/owner.ts";
+import { LOGIN_PENDING_MAX, PER_ADDRESS } from "../src/panel-requests.ts";
 import { resetPasskeyLimits } from "../src/passkeys.ts";
 import { WORDS } from "../src/words.ts";
 import { SELF, env } from "./harness.ts";
@@ -39,8 +40,8 @@ function app(method: string, path: string, body?: unknown, token?: string) {
 }
 
 interface Made { id: string; code: string; checkWords: string[]; pollToken: string; expiresAt: string }
-async function make(purpose: "login" | "backup" = "login", cookie?: string): Promise<Made> {
-  const res = await panel("POST", "/admin/app-request", { purpose }, { cookie });
+async function make(purpose: "login" | "backup" = "login", cookie?: string, ip?: string): Promise<Made> {
+  const res = await panel("POST", "/admin/app-request", { purpose }, { cookie, headers: ip ? { "x-tessh-client-ip": ip } : {} });
   expect(res.status).toBe(200);
   return j(res);
 }
@@ -238,6 +239,73 @@ describe("panel app request", () => {
     await approve(owner.token, m.id);
     const r = await j(await poll(m));
     expect(r).toEqual({ status: "approved" });
+  });
+});
+
+describe("limits nobody can use to lock the owner out", () => {
+  const pendingFrom = async (ip: string) =>
+    (await env.DB.prepare("SELECT COUNT(*) AS n FROM panel_requests WHERE ip = ? AND status = 'pending'").bind(ip).first<{ n: number }>())!.n;
+
+  it("one address holds at most its cap of pending sign-in requests; a new one replaces its oldest", async () => {
+    const ip = "10.77.0.1";
+    const made: Made[] = [];
+    for (let i = 0; i < PER_ADDRESS + 2; i++) made.push(await make("login", undefined, ip));
+    expect(await pendingFrom(ip)).toBe(PER_ADDRESS);
+    // The oldest are gone (their poll is not found, which the page shows as expired); the newest still wait.
+    for (const m of made.slice(0, 2)) expect((await poll(m)).status).toBe(404);
+    for (const m of made.slice(2)) expect(await j(await poll(m))).toEqual({ status: "pending" });
+    // Another address is unaffected.
+    await make("login", undefined, "10.77.0.2");
+    expect(await pendingFrom("10.77.0.2")).toBe(1);
+    expect(await pendingFrom(ip)).toBe(PER_ADDRESS);
+  });
+
+  it("only pending requests count", async () => {
+    const ip = "10.77.0.3";
+    for (let i = 0; i < PER_ADDRESS; i++) {
+      const m = await make("login", undefined, ip);
+      await deny(owner.token, m.id);
+    }
+    const fresh = await make("login", undefined, ip);
+    expect(await pendingFrom(ip)).toBe(1);
+    const statuses = (await env.DB.prepare("SELECT status FROM panel_requests WHERE ip = ?").bind(ip).all<{ status: string }>()).results.map((r) => r.status);
+    expect(statuses.filter((x) => x === "denied")).toHaveLength(PER_ADDRESS);
+    expect(await j(await poll(fresh))).toEqual({ status: "pending" });
+  });
+
+  it("with pending sign-ins from many addresses filling the bound, the owner's backup and a fresh address still get through", async () => {
+    // Through the route, many addresses at their cap...
+    for (let a = 0; a < 20; a++) for (let i = 0; i < PER_ADDRESS; i++) await make("login", undefined, `10.88.${a}.1`);
+    // ...and straight into the table up to the server-wide bound.
+    const nowIso = new Date().toISOString();
+    const expires = new Date(Date.now() + 5 * 60_000).toISOString();
+    const fill = [];
+    for (let i = 0; i < LOGIN_PENDING_MAX; i++) {
+      fill.push(
+        env.DB.prepare(
+          "INSERT INTO panel_requests (id, code_hash, poll_hash, purpose, check_words, user_agent, ip, status, created_at, expires_at) VALUES (?, ?, 'x', 'login', 'a b c d', '', ?, 'pending', ?, ?)",
+        ).bind(crypto.randomUUID(), `fill-${i}-${crypto.randomUUID()}`, `10.99.${i >> 8}.${i & 255}`, nowIso, expires),
+      );
+    }
+    await env.DB.batch(fill);
+    const pendingLogins = async () =>
+      (await env.DB.prepare("SELECT COUNT(*) AS n FROM panel_requests WHERE purpose = 'login' AND status = 'pending'").first<{ n: number }>())!.n;
+    expect(await pendingLogins()).toBeGreaterThanOrEqual(LOGIN_PENDING_MAX);
+
+    const cookie = await ownerCookie();
+    const backup = await make("backup", cookie, "10.99.0.1");
+    expect(await j(await lookup(owner.token, backup.code))).toMatchObject({ kind: "panel", purpose: "backup" });
+    const login = await make("login", undefined, "10.123.0.1");
+    expect(await j(await lookup(owner.token, login.code))).toMatchObject({ kind: "panel", purpose: "login" });
+    expect(await pendingLogins()).toBe(LOGIN_PENDING_MAX);
+    await env.DB.prepare("DELETE FROM panel_requests").run();
+  });
+
+  it("backup requests have their own small cap and never count against sign-ins", async () => {
+    const cookie = await ownerCookie();
+    for (let i = 0; i < 5; i++) await make("backup", cookie);
+    const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM panel_requests WHERE purpose = 'backup' AND status = 'pending'").first<{ n: number }>())!.n;
+    expect(n).toBe(3);
   });
 });
 
