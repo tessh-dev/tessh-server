@@ -9,6 +9,7 @@ export type ErrorCode =
   | "stale_keypage"
   | "quota_exceeded"
   | "rate_limited"
+  | "last_sign_in_method"
   | "invalid_code"
   | "invalid_challenge"
   | "invalid_passkey"

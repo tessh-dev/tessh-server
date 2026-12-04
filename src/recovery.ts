@@ -10,7 +10,8 @@ import {
   sha256Hex,
   timingSafeEqualHex,
 } from "./auth.ts";
-import { accountView, b64Field, invalid, normaliseEmail, obj, parseDevice, parseKdf, requireAuthKey, sessionStatements } from "./accounts.ts";
+import { accountView, b64Field, invalid, normaliseEmail, obj, parseDevice, parseKdf, sessionStatements } from "./accounts.ts";
+import { requireReauth } from "./passkeys.ts";
 import { HttpError, json, readJSON } from "./http.ts";
 import { assertNotSuspended } from "./limits.ts";
 import type { Env } from "./index.ts";
@@ -29,7 +30,7 @@ async function setRecovery(req: Request, env: Env): Promise<Response> {
   const b = obj(await readJSON(req), "body");
   const recoveryKey = decodeBase64(b64Field(b.recoveryAuthKey, "recoveryAuthKey", 32))!;
   const wrapped = b64Field(b.wrappedVaultKeyRecovery, "wrappedVaultKeyRecovery");
-  await requireAuthKey(env, a.userId, b.currentAuthKey);
+  await requireReauth(env, req, a.userId, b, "currentAuthKey");
   await env.DB.batch([
     env.DB.prepare("UPDATE users SET recovery_hash = ?, wrapped_vault_key_recovery = ?, recovery_created_at = ? WHERE id = ?").bind(
       await sha256Hex(recoveryKey), wrapped, new Date().toISOString(), a.userId,

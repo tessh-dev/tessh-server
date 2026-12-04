@@ -338,10 +338,81 @@ export async function requireReauth(env: Env, req: Request, userId: string, body
   }
 }
 
+async function reauthOptions(req: Request, env: Env): Promise<Response> {
+  const a = await authenticate(req, env);
+  const { results } = await env.DB.prepare("SELECT id FROM passkeys WHERE user_id = ? ORDER BY created_at, id").bind(a.userId).all<{ id: string }>();
+  const c = await issueChallenge(env, "reauth", { userId: a.userId });
+  return json({ ...c, allowCredentials: results.map((r) => r.id) });
+}
+
+interface PasskeyRow { id: string; name: string; created_at: string; last_used_at: string | null }
+const view = (r: PasskeyRow) => ({ id: r.id, name: r.name, createdAt: r.created_at, lastUsedAt: r.last_used_at });
+
+async function listPasskeys(req: Request, env: Env): Promise<Response> {
+  const a = await authenticate(req, env);
+  const { results } = await env.DB.prepare("SELECT id, name, created_at, last_used_at FROM passkeys WHERE user_id = ? ORDER BY created_at, id")
+    .bind(a.userId)
+    .all<PasskeyRow>();
+  return json({ passkeys: results.map(view) });
+}
+
+async function renamePasskey(req: Request, env: Env, id: string): Promise<Response> {
+  const a = await authenticate(req, env);
+  const name = passkeyName(obj(await readJSON(req), "body").name);
+  const r = await env.DB.prepare("UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ? RETURNING id, name, created_at, last_used_at")
+    .bind(name, id, a.userId)
+    .first<PasskeyRow>();
+  if (!r) throw new HttpError("not_found", 404, "Passkey not found");
+  return json(view(r));
+}
+
+// Holds for every account, the owner's included: nobody can remove their last way in.
+const lastWay = () => new HttpError("last_sign_in_method", 409, "That is the only way to sign in to this account");
+
+async function deletePasskey(req: Request, env: Env, id: string): Promise<Response> {
+  const a = await authenticate(req, env);
+  await requireReauth(env, req, a.userId, obj(await readJSON(req), "body"));
+  if (!(await env.DB.prepare("SELECT 1 FROM passkeys WHERE id = ? AND user_id = ?").bind(id, a.userId).first())) {
+    throw new HttpError("not_found", 404, "Passkey not found");
+  }
+  // One statement, so the last way in cannot be removed by two racing deletes.
+  const r = await env.DB.prepare(
+    `DELETE FROM passkeys WHERE id = ? AND user_id = ?
+       AND ((SELECT auth_hash FROM users WHERE id = ?) != '' OR (SELECT COUNT(*) FROM passkeys WHERE user_id = ?) > 1)`,
+  )
+    .bind(id, a.userId, a.userId, a.userId)
+    .run();
+  if (!r.meta.changes) throw lastWay();
+  return new Response(null, { status: 204 });
+}
+
+/** Drops the master password. Passkeys stay; other devices' sessions are untouched. */
+async function removePassword(req: Request, env: Env): Promise<Response> {
+  const a = await authenticate(req, env);
+  await requireReauth(env, req, a.userId, obj(await readJSON(req), "body"));
+  // One batch: a pending password sign-in cannot complete between the update and the challenge cleanup.
+  const [r] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE users SET auth_hash = '', salt = '', kdf = '', wrapped_vault_key = ''
+        WHERE id = ? AND EXISTS (SELECT 1 FROM passkeys WHERE user_id = ?)`,
+    ).bind(a.userId, a.userId),
+    env.DB.prepare("DELETE FROM login_challenges WHERE user_id = ? AND (SELECT auth_hash FROM users WHERE id = ?) = ''").bind(a.userId, a.userId),
+  ]);
+  if (!r.meta.changes) throw lastWay();
+  return new Response(null, { status: 204 });
+}
+
 /** Returns null when the route is not a passkey route. */
 export async function passkeyRoutes(req: Request, env: Env): Promise<Response | null> {
-  if (req.method !== "POST") return null;
   const { pathname } = new URL(req.url);
+  const m = req.method;
+  if (m === "DELETE" && pathname === "/v1/account/password") return removePassword(req, env);
+  if (m === "GET" && pathname === "/v1/passkeys") return listPasskeys(req, env);
+  const pm = /^\/v1\/passkeys\/([A-Za-z0-9_-]{1,1400})$/.exec(pathname);
+  if (pm && m === "PATCH") return renamePasskey(req, env, pm[1]);
+  if (pm && m === "DELETE") return deletePasskey(req, env, pm[1]);
+  if (m !== "POST") return null;
+  if (pathname === "/v1/passkeys/reauth/options") return reauthOptions(req, env);
   if (pathname === "/v1/passkeys/register/options") return registerOptions(req, env);
   if (pathname === "/v1/passkeys/register") return register(req, env);
   if (pathname === "/v1/passkeys/login/options") return loginOptions(req, env);

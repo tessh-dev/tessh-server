@@ -15,6 +15,7 @@ import type { Env } from "./index.ts";
 import { checkInviteLimit, consumeInviteStatements, countInviteFailure, findUsableInvite, invalidInvite } from "./invites.ts";
 export { resetInviteAttempts } from "./invites.ts";
 import { assertCanSignIn, effectiveLimits } from "./limits.ts";
+import { requireReauth } from "./passkeys.ts";
 import { matchSetupCode } from "./setup-code.ts";
 import { originFor, saveSetting } from "./settings.ts";
 import { issueChallenge, isEnabled, requireSecondFactor, twoStepView } from "./two-step.ts";
@@ -438,17 +439,24 @@ async function changePassword(req: Request, env: Env): Promise<Response> {
   const salt = b64Field(b.salt, "salt", 16);
   const kdf = parseKdf(b.kdf);
   const wrapped = b64Field(b.wrappedVaultKey, "wrappedVaultKey");
-  await requireAuthKey(env, a.userId, b.currentAuthKey);
-  await env.DB.batch([
-    env.DB.prepare("UPDATE users SET auth_hash = ?, salt = ?, kdf = ?, wrapped_vault_key = ? WHERE id = ?").bind(
-      await sha256Hex(newKey), salt, JSON.stringify(kdf), wrapped, a.userId,
-    ),
-    env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(a.userId, a.tokenHash),
-    env.DB.prepare("DELETE FROM devices WHERE user_id = ? AND id != ?").bind(a.userId, a.deviceId),
-    env.DB.prepare("DELETE FROM recovery_tokens WHERE user_id = ?").bind(a.userId),
-    // Sign-ins started with the old password die with it.
-    env.DB.prepare("DELETE FROM login_challenges WHERE user_id = ?").bind(a.userId),
-  ]);
+  // A passkey-only account is adding its first password: nothing is being replaced, so no session is signed out.
+  const adding = (await env.DB.prepare("SELECT auth_hash FROM users WHERE id = ?").bind(a.userId).first<{ auth_hash: string }>())?.auth_hash === "";
+  await requireReauth(env, req, a.userId, b, "currentAuthKey");
+  const set = env.DB.prepare("UPDATE users SET auth_hash = ?, salt = ?, kdf = ?, wrapped_vault_key = ? WHERE id = ?").bind(
+    await sha256Hex(newKey), salt, JSON.stringify(kdf), wrapped, a.userId,
+  );
+  await env.DB.batch(
+    adding
+      ? [set]
+      : [
+          set,
+          env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(a.userId, a.tokenHash),
+          env.DB.prepare("DELETE FROM devices WHERE user_id = ? AND id != ?").bind(a.userId, a.deviceId),
+          env.DB.prepare("DELETE FROM recovery_tokens WHERE user_id = ?").bind(a.userId),
+          // Sign-ins started with the old password die with it.
+          env.DB.prepare("DELETE FROM login_challenges WHERE user_id = ?").bind(a.userId),
+        ],
+  );
   return new Response(null, { status: 204 });
 }
 
@@ -472,7 +480,7 @@ async function deleteAccount(req: Request, env: Env): Promise<Response> {
   if (b.recoveryToken === undefined) {
     // A suspended person may still delete their own data (password and second factor still apply).
     const a = await authenticate(req, env, { allowSuspended: true });
-    await requireAuthKey(env, a.userId, b.authKey);
+    await requireReauth(env, req, a.userId, b);
     await requireSecondFactor(env, a.userId, b);
     await env.DB.batch(deleteUserStatements(env, a.userId));
     return new Response(null, { status: 204 });
