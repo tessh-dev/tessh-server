@@ -4,6 +4,7 @@
 import { accountRoutes } from "./accounts.ts";
 import type { Signups } from "./config.ts";
 import type { Database } from "./db.ts";
+import { passkeyRoutes } from "./passkeys.ts";
 import { keypageRoutes } from "./keypage.ts";
 import { joinRoutes } from "./web/join.ts";
 import { keysHost } from "./keys-host.ts";
@@ -82,6 +83,7 @@ async function api(req: Request, env: Env): Promise<Response> {
   const res =
     (await twoStepRoutes(req, env)) ??
     (await accountRoutes(req, env)) ??
+    (await passkeyRoutes(req, env)) ??
     (await recoveryRoutes(req, env)) ??
     (await syncRoutes(req, env)) ??
     (await keypageRoutes(req, env));
@@ -90,7 +92,7 @@ async function api(req: Request, env: Env): Promise<Response> {
 }
 
 /** While the server is not set up only the setup page, its assets, the probes and making the owner account are served. */
-const BEFORE_SETUP = new Set(["/v1/health", "/v1/server", "/v1/prelogin", "/v1/register"]);
+const BEFORE_SETUP = new Set(["/v1/health", "/v1/server", "/v1/prelogin", "/v1/register", "/v1/passkeys/register/options", "/v1/passkeys/register"]);
 function notSetUp(req: Request, pathname: string): Response | null {
   if (pathname === "/start" || pathname.startsWith("/start/") || pathname.startsWith("/_/")) return null;
   if (BEFORE_SETUP.has(pathname)) return null;

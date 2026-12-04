@@ -11,6 +11,7 @@ export type ErrorCode =
   | "rate_limited"
   | "invalid_code"
   | "invalid_challenge"
+  | "invalid_passkey"
   | "two_step_required"
   | "two_step_enabled"
   | "two_step_not_enabled"

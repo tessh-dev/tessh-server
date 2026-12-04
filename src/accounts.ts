@@ -63,11 +63,12 @@ export function parseKdf(v: unknown): typeof KDF {
 const finite = (n: number) => (Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER);
 
 export async function accountView(env: Env, userId: string) {
-  const u = await env.DB.prepare("SELECT email, username, recovery_hash, recovery_created_at, created_at FROM users WHERE id = ?")
+  const u = await env.DB.prepare("SELECT email, username, auth_hash, recovery_hash, recovery_created_at, created_at FROM users WHERE id = ?")
     .bind(userId)
     .first<{
       email: string;
       username: string | null;
+      auth_hash: string;
       recovery_hash: string | null;
       recovery_created_at: string | null;
       created_at: string;
@@ -77,6 +78,7 @@ export async function accountView(env: Env, userId: string) {
     .bind(userId)
     .first<{ bytes: number; items: number }>();
   const page = await env.DB.prepare("SELECT seq FROM keypages WHERE user_id = ?").bind(userId).first<{ seq: number }>();
+  const pk = await env.DB.prepare("SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?").bind(userId).first<{ n: number }>();
   const lim = await effectiveLimits(env, userId);
   return {
     email: u.email,
@@ -86,6 +88,9 @@ export async function accountView(env: Env, userId: string) {
     usage: { bytes: use?.bytes ?? 0, items: use?.items ?? 0 },
     // "No limit" is a number the apps can decode.
     limits: { bytes: finite(lim.bytes), items: finite(lim.items), devices: lim.devices },
+    // A passkey-only account keeps '' as its password hash.
+    hasPassword: u.auth_hash !== "",
+    passkeys: pk?.n ?? 0,
     recovery: u.recovery_hash ? { enabled: true, createdAt: u.recovery_created_at } : { enabled: false, createdAt: null },
     createdAt: u.created_at,
     keyPageSeq: page?.seq ?? 0,
@@ -118,7 +123,8 @@ async function prelogin(req: Request, env: Env): Promise<Response> {
   const body = obj(await readJSON(req), "body");
   const email = normaliseEmail(body.email);
   const u = await env.DB.prepare("SELECT salt, kdf FROM users WHERE email = ?").bind(email).first<{ salt: string; kdf: string }>();
-  if (u) return json({ salt: u.salt, kdf: JSON.parse(u.kdf) });
+  // A passkey-only account has no password salt: it answers like an unknown email.
+  if (u && u.salt !== "") return json({ salt: u.salt, kdf: JSON.parse(u.kdf) });
   return json({ salt: await fakeSalt(env, email), kdf: KDF });
 }
 
@@ -141,7 +147,7 @@ const isCodeFailure = (e: unknown) =>
  * anyone in (a member code given is still checked and used), `invite` needs a valid member code, `closed` takes
  * only an owner code.
  */
-function assertCanSignUp(env: Env, code: string | null): SignUp {
+export function assertCanSignUp(env: Env, code: string | null): SignUp {
   if (code !== null && env.SETUP) {
     const m = matchSetupCode(env, code);
     if (m === "ok") {
@@ -170,7 +176,7 @@ function assertCanSignUp(env: Env, code: string | null): SignUp {
 const NOT_SET_UP = "This server isn't set up yet. Use the setup link or code from the server's log.";
 const WRONG_SETUP_CODE = "That code isn't right. It's in the server's log, next to the setup link.";
 
-interface SignUp {
+export interface SignUp {
   /** The stored invite code to use up, if one was used. */
   code: string | null;
   owner: boolean;
@@ -180,7 +186,7 @@ interface SignUp {
 }
 
 /** First setup's defaults (just me, no storage limit, the name and address the app used), each unless the environment fixes it. */
-function finishSetup(env: Env, req: Request): void {
+export function finishSetup(env: Env, req: Request): void {
   const { locked } = env.SETTINGS;
   const origin = originFor(req, env);
   const has = (key: string) => env.DB.prepare("SELECT 1 FROM settings WHERE key = ?").bind(key).execSync().results.length > 0;
@@ -190,6 +196,54 @@ function finishSetup(env: Env, req: Request): void {
   saveSetting(env, "default_bytes", "-1");
   saveSetting(env, "setup_done", "1");
   saveSetting(env, "welcome_pending", "1");
+}
+
+/**
+ * The sign-up rules shared by `/v1/register` and the passkey sign-up: parses the optional invite, applies the
+ * per-address wrong-code limit, and decides who may sign up (assertCanSignUp). `failed` counts a wrong code against
+ * the address; `undo` puts a claimed setup code back when no account was made.
+ */
+export function beginSignUp(req: Request, env: Env, invite: unknown): { signUp: SignUp; failed: (e: unknown) => void; undo: () => void } {
+  if (invite !== undefined && typeof invite !== "string") throw invalid("Invalid invite");
+  const code = typeof invite === "string" && invite !== "" ? invite.trim() : null;
+  const ipKey = limitKey(clientIP(req));
+  const started = Date.now();
+  // Only a supplied code can be a wrong guess; without one the answer says nothing about any code.
+  if (code !== null) checkInviteLimit(ipKey, started);
+  const failed = (e: unknown) => {
+    if (code !== null && isCodeFailure(e)) countInviteFailure(ipKey, started);
+  };
+  const setupBefore = env.SETUP;
+  let signUp: SignUp;
+  try {
+    signUp = assertCanSignUp(env, code);
+  } catch (e) {
+    failed(e);
+    throw e;
+  }
+  // A claimed setup code that made no account still works.
+  const undo = () => {
+    if (signUp.claimed && env.SETUP === null) env.SETUP = setupBefore;
+  };
+  return { signUp, failed, undo };
+}
+
+/** Batch statements that go with the new user's insert: the invite used up, the owner made. */
+export function signUpStatements(env: Env, signUp: SignUp, userId: string, now: string): Statement[] {
+  return [
+    ...(signUp.code ? consumeInviteStatements(env, signUp.code, userId, now) : []),
+    ...(signUp.owner
+      ? [env.DB.prepare("INSERT INTO settings (key, value) VALUES ('owner_user_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(userId)]
+      : []),
+    // The owner's Tessh account is the admin login now: an older separate admin login and its browsers end here.
+    ...(signUp.setup ? [env.DB.prepare("DELETE FROM owner"), env.DB.prepare("DELETE FROM owner_sessions")] : []),
+  ];
+}
+
+/** After the account exists: the owner is recorded in memory, and first setup's defaults are saved. */
+export function finishSignUp(env: Env, req: Request, signUp: SignUp, userId: string): void {
+  if (signUp.owner) env.SETTINGS.ownerUserId = userId;
+  if (signUp.setup === "full") finishSetup(env, req);
 }
 
 async function register(req: Request, env: Env): Promise<Response> {
@@ -208,15 +262,7 @@ async function register(req: Request, env: Env): Promise<Response> {
   const signer = b.signerPublicKey;
   const device = parseDevice(b.device);
 
-  if (b.invite !== undefined && typeof b.invite !== "string") throw invalid("Invalid invite");
-  const code = typeof b.invite === "string" && b.invite !== "" ? b.invite.trim() : null;
-  const ipKey = limitKey(clientIP(req));
-  const started = Date.now();
-  // Only a supplied code can be a wrong guess; without one the answer says nothing about any code.
-  if (code !== null) checkInviteLimit(ipKey, started);
-  const codeFailed = (e: unknown) => {
-    if (code !== null && isCodeFailure(e)) countInviteFailure(ipKey, started);
-  };
+  const begun = beginSignUp(req, env, b.invite);
   const userId = crypto.randomUUID();
   const deviceId = crypto.randomUUID();
   const token = newToken();
@@ -235,42 +281,25 @@ async function register(req: Request, env: Env): Promise<Response> {
           userId, email, await sha256Hex(authKey), salt, JSON.stringify(kdf), wrapped, sealedSigning, signer,
           await sha256Hex(recoveryKey), wrappedRecovery, now, now,
         ),
-        ...(signUp.code ? consumeInviteStatements(env, signUp.code, userId, now) : []),
-        ...(signUp.owner
-          ? [
-              env.DB.prepare("INSERT INTO settings (key, value) VALUES ('owner_user_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(userId),
-            ]
-          : []),
-        // The owner's Tessh account is the admin login now: an older separate admin login and its browsers end here.
-        ...(signUp.setup ? [env.DB.prepare("DELETE FROM owner"), env.DB.prepare("DELETE FROM owner_sessions")] : []),
+        ...signUpStatements(env, begun.signUp, userId, now),
         ...sessionStatements(env, userId, deviceId, await sha256Hex(token), device, now),
       ]);
     } catch (e) {
       if (isGuardFailure(e)) {
-        codeFailed(invalidInvite());
+        begun.failed(invalidInvite());
         throw invalidInvite();
       }
       if (String(e).includes("UNIQUE")) throw new HttpError("email_taken", 409, "Email already registered");
       throw e;
     }
   };
-  const setupBefore = env.SETUP;
-  let signUp: SignUp;
-  try {
-    signUp = assertCanSignUp(env, code);
-  } catch (e) {
-    codeFailed(e);
-    throw e;
-  }
   try {
     await createUser();
   } catch (e) {
-    // A claimed setup code that made no account still works.
-    if (signUp.claimed && env.SETUP === null) env.SETUP = setupBefore;
+    begun.undo();
     throw e;
   }
-  if (signUp.owner) env.SETTINGS.ownerUserId = userId;
-  if (signUp.setup === "full") finishSetup(env, req);
+  finishSignUp(env, req, begun.signUp, userId);
   return json({ token, deviceId, account: await accountView(env, userId) }, 201);
 }
 
@@ -424,7 +453,7 @@ async function changePassword(req: Request, env: Env): Promise<Response> {
 }
 
 export function deleteUserStatements(env: Env, userId: string): Statement[] {
-  return ["recovery_tokens", "login_challenges", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"]
+  return ["recovery_tokens", "login_challenges", "webauthn_challenges", "passkeys", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"]
     .map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId))
     // The failure tables have no FK (keyed by email), so they must go before the users row does.
     .concat(
