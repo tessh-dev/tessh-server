@@ -45,10 +45,13 @@ export function b64Field(v: unknown, name: string, len?: number): string {
   return v as string;
 }
 
-export function parseDevice(v: unknown, platforms: readonly string[] = ["macos", "ios", "web"]): { name: string; platform: string } {
+/** The platforms of Tessh's apps; the same list Tessh Cloud accepts. */
+export const DEVICE_PLATFORMS: readonly string[] = ["macos", "ios", "web", "windows", "android"];
+
+export function parseDevice(v: unknown): { name: string; platform: string } {
   const d = obj(v, "device");
   if (typeof d.name !== "string" || d.name.length < 1 || d.name.length > 64) throw invalid("Invalid device name");
-  if (typeof d.platform !== "string" || !platforms.includes(d.platform)) throw invalid("Invalid device platform");
+  if (typeof d.platform !== "string" || !DEVICE_PLATFORMS.includes(d.platform)) throw invalid("Invalid device platform");
   return { name: d.name, platform: d.platform };
 }
 

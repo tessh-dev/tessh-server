@@ -263,7 +263,7 @@ describe("approve and handover", () => {
     const { s, token, userId, email } = await setup();
     const now = new Date().toISOString();
     await env.DB.prepare("INSERT INTO totp (user_id, secret_enc, enabled, created_at, updated_at) VALUES (?, x'00', 1, ?, ?)").bind(userId, now, now).run();
-    const login = (await (await call("POST", "/v1/login", { email, authKey: pwKey, device: { name: "Mac", platform: "macos" } })).json()) as any;
+    const login = (await (await call("POST", "/v1/login", { email, authKey: pwKey, device: { name: "Phone", platform: "android" } })).json()) as any;
     expect(login.two_step_required).toBe(true);
     expect((await approveReq(token, s.requestId)).status).toBe(200);
     expect(((await (await pollReq(s)).json()) as any).status).toBe("approved");

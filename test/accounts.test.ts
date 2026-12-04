@@ -172,8 +172,17 @@ describe("accounts", () => {
     const reg = await call("POST", "/v1/register", registerBody("web@x.com", { device: web }));
     expect(reg.status).toBe(201);
     expect((await call("POST", "/v1/login", { email: "web@x.com", authKey: GOOD, device: web })).status).toBe(200);
-    for (const platform of ["Web", "android", "", 1])
+    for (const platform of ["Web", "", 1])
       expect((await call("POST", "/v1/login", { email: "web@x.com", authKey: GOOD, device: { name: "x", platform } })).status).toBe(400);
+  });
+
+  it("windows and android devices can register and sign in", async () => {
+    for (const platform of ["windows", "android"]) {
+      const device = { name: `My ${platform}`, platform };
+      const email = `${platform}@x.com`;
+      expect((await call("POST", "/v1/register", registerBody(email, { device }))).status).toBe(201);
+      expect((await call("POST", "/v1/login", { email, authKey: GOOD, device })).status).toBe(200);
+    }
   });
 
   it("rejects bad register fields", async () => {
