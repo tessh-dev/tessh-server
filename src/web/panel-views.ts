@@ -368,6 +368,12 @@ ${cap("Storage")}
   return layout(ctx, "devices", { title: "Devices", sub: whoLine(ctx, people) }, inner);
 }
 
+/** "2 passkeys" and "Passkey only" for the Team list; nothing for someone with neither. */
+function passkeyInfo(p: Person): string {
+  const count = p.passkeys > 0 ? `<span class="hide-s">${esc(plural(p.passkeys, "passkey", "passkeys"))}</span>` : "";
+  return `${count}${p.passkeyOnly ? ` <span class="chipn hide-s">Passkey only</span>` : ""}`;
+}
+
 function personRow(ctx: PanelContext, p: Person, open: boolean): string {
   const chips = `${p.role === "owner" ? ` <span class="chipn ink">Owner</span>` : ""}${p.suspended ? ` <span class="chipn">Suspended</span>` : ""}`;
   const key = p.keyPage
@@ -377,7 +383,7 @@ function personRow(ctx: PanelContext, p: Person, open: boolean): string {
     open ? "/admin/team" : `/admin/team/${esc(p.id)}`
   }" aria-expanded="${open}"><b>${esc(p.name)}${chips}</b></a><small>${esc(p.email)}</small></div><span class="r">${key}<span class="hide-s">${esc(
     plural(p.devices.length, "device", "devices"),
-  )}</span>${open ? icons.chevronDown : icons.chevron}</span></div>`;
+  )}</span>${passkeyInfo(p)}${open ? icons.chevronDown : icons.chevron}</span></div>`;
   if (!open) return head;
 
   const devices = p.devices.length

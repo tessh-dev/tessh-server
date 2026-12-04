@@ -96,6 +96,9 @@ export interface Person {
   suspended: boolean;
   createdAt: string;
   devices: Device[];
+  /** Passkeys registered, and whether the account has no password (auth_hash is ''). */
+  passkeys: number;
+  passkeyOnly: boolean;
   usage: { bytes: number; items: number };
   /** bytes: the limit in force, -1 for no limit. custom: their own limit rather than the server default. */
   limit: { bytes: number; custom: boolean };
@@ -108,6 +111,8 @@ interface PersonRow {
   created_at: string;
   suspended_at: string | null;
   bytes_limit: number | null;
+  passkeys: number;
+  no_password: number;
   bytes: number;
   items: number;
   lim_bytes: number;
@@ -118,6 +123,7 @@ async function people(env: Env, host: string, onlyId?: string): Promise<Person[]
   const rows = (
     await env.DB.prepare(
       `SELECT u.id, u.email, u.username, u.created_at, u.suspended_at, u.bytes_limit,
+         (SELECT COUNT(*) FROM passkeys WHERE user_id = u.id) AS passkeys, (u.auth_hash = '') AS no_password,
          (SELECT COALESCE(SUM(size), 0) FROM items WHERE user_id = u.id) AS bytes,
          (SELECT COUNT(*) FROM items WHERE user_id = u.id AND deleted = 0) AS items,
          ${LIMIT_SQL.bytes} AS lim_bytes
@@ -151,6 +157,8 @@ async function people(env: Env, host: string, onlyId?: string): Promise<Person[]
       suspended: r.suspended_at !== null,
       createdAt: r.created_at,
       devices: byUser.get(r.id) ?? [],
+      passkeys: r.passkeys,
+      passkeyOnly: r.no_password === 1,
       usage: { bytes: r.bytes, items: r.items },
       limit: { bytes: r.lim_bytes >= Number.MAX_SAFE_INTEGER ? NO_LIMIT : r.lim_bytes, custom: r.bytes_limit !== null },
     }),
