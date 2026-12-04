@@ -407,7 +407,7 @@ describe("bound to this server's address", () => {
     expect((await login(proxied(), await SoftAuthenticator.create(), origin)).status).toBe(200);
   });
 
-  it("an assertion bound to the address the request used (not PUBLIC_URL) is a clear challenge error", async () => {
+  it("a sign-in bound to the address the request used (not PUBLIC_URL) is 401 invalid_credentials", async () => {
     // Registration is bound to PUBLIC_URL in login(); the wrong binding here is the sign-in's.
     const r = await login(proxied(), await SoftAuthenticator.create(), lan);
     expect(r.status).toBe(401);
@@ -430,16 +430,22 @@ describe("bound to this server's address", () => {
 
   it("refuses a challenge bound to another server", async () => {
     const e = proxied();
-    const lo = (await (await post(e, "/v1/passkeys/login/options", {})).json()) as { challengeId: string; nonce: string };
     const auth = await SoftAuthenticator.create();
-    const a = await auth.assert(await boundChallenge("https://other.example.com", fromB64url(lo.nonce)));
-    const r = await post(e, "/v1/passkeys/login", {
+    // login() registers the credential, then signs in with a challenge bound to the other server.
+    const r = await login(e, auth, "https://other.example.com");
+    expect(r.status).toBe(401);
+    expect(((await r.json()) as any).error).toBe("invalid_credentials");
+    // The same credential does sign in when bound to this server, so the binding was the only difference.
+    const lo = (await (await post(e, "/v1/passkeys/login/options", {})).json()) as { challengeId: string; nonce: string };
+    const a = await auth.assert(await boundChallenge(origin, fromB64url(lo.nonce)), { signCount: 1 });
+    const ok = await post(e, "/v1/passkeys/login", {
       challengeId: lo.challengeId,
       credential: { id: b64url(auth.credentialId), clientDataJSON: b64url(a.clientDataJSON), authenticatorData: b64url(a.authenticatorData), signature: b64url(a.signature), userHandle: "" },
       device,
     });
-    expect(r.status).toBe(401);
+    expect(ok.status).toBe(200);
   });
+
 });
 
 describe("passkey sign-up honours signups", () => {
