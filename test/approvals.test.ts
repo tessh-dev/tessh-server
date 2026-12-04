@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { canonicalCode } from "../src/approvals.ts";
 import { CLIENT_IP_HEADER } from "../src/http.ts";
+import { DEFAULT_LIMITS } from "../src/limits.ts";
 import { b64url, boundChallenge, fromB64url } from "../src/webauthn.ts";
 import { SELF, env } from "./harness.ts";
 import { b64, bytes, call, registerUser } from "./helpers.ts";
@@ -280,9 +281,9 @@ describe("approve and handover", () => {
 
   it("respects the device limit", async () => {
     const { s, token, userId } = await setup();
-    // Self-hosted servers allow 50 devices: fill the rest.
+    // Fill the account up to the device limit.
     const now = new Date().toISOString();
-    for (let i = 0; i < 49; i++) await env.DB.prepare("INSERT INTO devices (id, user_id, name, platform, created_at, last_seen_at) VALUES (?, ?, 'x', 'web', ?, ?)").bind(crypto.randomUUID(), userId, now, now).run();
+    for (let i = 0; i < DEFAULT_LIMITS.devices - 1; i++) await env.DB.prepare("INSERT INTO devices (id, user_id, name, platform, created_at, last_seen_at) VALUES (?, ?, 'x', 'web', ?, ?)").bind(crypto.randomUUID(), userId, now, now).run();
     const res = await approveReq(token, s.requestId);
     expect(res.status).toBe(403);
     expect(((await res.json()) as any).error).toBe("device_limit");

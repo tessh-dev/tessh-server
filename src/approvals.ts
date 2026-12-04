@@ -2,7 +2,7 @@
 // P-256 key, and in v2 also its ML-KEM-768 key. Spec: docs/superpowers/specs/2026-11-25-device-approval-design.md. The
 // server never does crypto on the payload: publicKey, kemPublicKey, approverPublicKey, kemCiphertext and sealedPayload
 // are stored and handed over as they came.
-import { accountView, b64Field, invalid, normaliseEmail, obj, parseDevice, sessionStatements } from "./accounts.ts";
+import { DEVICE_PLATFORMS, accountView, b64Field, invalid, normaliseEmail, obj, parseDevice, sessionStatements } from "./accounts.ts";
 import { authenticate, encodeBase64, isGuardFailure, randomBase64Url32, sha256Hex, timingSafeEqualHex } from "./auth.ts";
 import type { Statement } from "./db.ts";
 import { HttpError, clientIP, json, limitKey, readJSON } from "./http.ts";
@@ -23,8 +23,6 @@ const SEALED_MAX = 1024;
 const POLL_TOKEN_RE = /^tap_[A-Za-z0-9_-]{43}$/;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-/** The new device may be any Tessh app, Windows and Android included (the list Tessh Cloud accepts). */
-const DEVICE_PLATFORMS = ["macos", "ios", "web", "windows", "android"];
 const enc = new TextEncoder();
 
 const notFound = () => new HttpError("not_found", 404, "No such request");
@@ -40,7 +38,7 @@ function newCode(): { display: string; canonical: string } {
   return { display: `${s.slice(0, 4)}-${s.slice(4)}`, canonical: s };
 }
 
-/** Uppercase, drop `-` and whitespace, O→0, I/L→1; null unless exactly 8 alphabet characters remain. */
+/** Deliberately looser than the clients on non-ASCII input (JS case folding and `\s`). Uppercase, drop `-` and whitespace, O→0, I/L→1; null unless exactly 8 alphabet characters remain. */
 export function canonicalCode(v: string): string | null {
   const s = v.toUpperCase().replace(/[-\s]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
   if (s.length !== 8 || [...s].some((c) => !CROCKFORD.includes(c))) return null;
@@ -121,7 +119,7 @@ async function start(req: Request, env: Env): Promise<Response> {
   const email = normaliseEmail(b.email);
   const publicKey = await parsePublicKey(b.publicKey, "publicKey");
   const kemPublicKey = parseKemField(b.kemPublicKey, "kemPublicKey", KEM_PUBLIC_KEY_BYTES);
-  const device = parseDevice(b.device, DEVICE_PLATFORMS);
+  const device = parseDevice(b.device);
 
   // Record first, then count (including it): concurrent starts cannot all slip under the limit.
   const now = Date.now();
@@ -341,7 +339,7 @@ async function approve(req: Request, env: Env, id: string): Promise<Response> {
 
 async function deny(req: Request, env: Env, id: string): Promise<Response> {
   const a = await authenticate(req, env);
-  const r = await pendingFor(env, id, a.userId);
+  await pendingFor(env, id, a.userId);
   const nowIso = new Date().toISOString();
   try {
     await env.DB.batch([
