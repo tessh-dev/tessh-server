@@ -9,6 +9,17 @@ the browser, the same way the apps do, so the password never reaches the server.
 Or choose **Use the Tessh app**: the page shows a code, and you approve it in the app (Account → Sign in a new
 device). It works with or without a password, so it's the way in if your account uses a passkey only.
 
+Or add a **passkey for this page** (Settings → Passkeys for this page → Add a passkey). Your browser makes it
+for the server's own address, and once you have one the sign-in page leads with **Sign in with a passkey**.
+It signs you in to the panel only, and counts as two-step. It is a different passkey from the one your Tessh
+app uses: it never touches your vault and the app can't use it. Adding one needs a sign-in from the last 10
+minutes (or your master password again); you can have up to 10, and remove them in Settings.
+
+Passkeys for this page need the panel on an https address with a domain name (or `http://localhost`); on an
+IP address or plain http the option isn't shown. They belong to the address's host name, so if you change
+the host in `PUBLIC_URL` (or the saved address) they stop working: add new ones at the new address. They are
+deleted when the owner changes.
+
 A server set up with an older version kept a separate admin login. It keeps working until you make your
 Tessh account with the owner code on the Overview page; after your first sign-in with that account it stops.
 

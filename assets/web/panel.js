@@ -480,6 +480,148 @@
     });
   });
 
+  // ---- Passkeys for this page: made and used in this browser, on this server's own address ----
+  const toB64u = (buf) => {
+    let s = '';
+    new Uint8Array(buf).forEach((b) => { s += String.fromCharCode(b); });
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+  const fromB64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  // The browser's own errors, in words: cancelling is the common one.
+  const passkeyError = (x, cancelled) => {
+    if (x instanceof ApiError) return x;
+    if (x && x.name === 'NotAllowedError') return new ApiError(cancelled, 'cancelled');
+    if (x && x.name === 'InvalidStateError') return new ApiError('This browser already has a passkey for this page.', 'exists');
+    return new ApiError('This browser couldn’t use a passkey. Try again.', 'failed');
+  };
+  const passkeysWork = () => !!(window.PublicKeyCredential && navigator.credentials);
+
+  async function addPasskey(confirm) {
+    if (!passkeysWork()) throw new ApiError('This browser can’t make passkeys.', 'unsupported');
+    const o = await call('POST', '/admin/api/panel-passkeys/register/options', confirm || {});
+    let cred;
+    try {
+      cred = await navigator.credentials.create({
+        publicKey: {
+          rp: { id: o.rpId, name: o.rpName },
+          user: { id: fromB64u(o.user.id), name: o.user.name, displayName: o.user.displayName },
+          challenge: fromB64u(o.challenge),
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+          authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+          attestation: 'none',
+          timeout: 120000,
+          excludeCredentials: o.excludeCredentials.map((id) => ({ type: 'public-key', id: fromB64u(id) })),
+        },
+      });
+    } catch (x) {
+      throw passkeyError(x, 'No passkey was made.');
+    }
+    await call('POST', '/admin/api/panel-passkeys/register', {
+      challengeId: o.challengeId,
+      credential: { id: cred.id, clientDataJSON: toB64u(cred.response.clientDataJSON), attestationObject: toB64u(cred.response.attestationObject) },
+    });
+  }
+
+  $$('[data-passkey-add]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      if (b.dataset.passkeyConfirm !== undefined) { openDialog('passkey-confirm'); return; }
+      b.disabled = true;
+      try {
+        await addPasskey();
+        say('Passkey added');
+        setTimeout(() => location.reload(), 700);
+      } catch (x) {
+        if (x.code === 'reauth_required' && openDialog('passkey-confirm')) return;
+        say(x.message, true);
+      } finally {
+        b.disabled = false;
+      }
+    });
+  });
+
+  // Not a recent sign-in: the master password (and code) first, then the browser makes the passkey.
+  $$('form[data-passkey-form]').forEach((form) => {
+    const err = $('.err', form);
+    const submit = $('button[type=submit]', form);
+    const show = (m) => { err.textContent = m || ''; err.hidden = !m; };
+    const added = () => { form.closest('dialog').close(); say('Passkey added'); setTimeout(() => location.reload(), 700); };
+    const send = async () => addPasskey(await formBody(form));
+    const box = $('[data-otp]', form);
+    const field = box && codeField(box, async () => {
+      show('');
+      if (!$('input[name=password]', form).value) {
+        show('Type your password, then press Continue.');
+        return null;
+      }
+      try {
+        await send();
+        return true;
+      } catch (x) {
+        if (x.code === 'invalid_code') throw x;
+        show(x.message);
+        return null;
+      }
+    }, added);
+    if (field) dialogFields.set(form.closest('dialog'), field);
+    form.addEventListener('submit', async (e) => {
+      if (e.submitter && e.submitter.value === 'cancel') return;
+      e.preventDefault();
+      show('');
+      if (field) { checkCode(field, show); return; }
+      submit.disabled = true;
+      try {
+        await send();
+        added();
+      } catch (x) {
+        show(x.message);
+      } finally {
+        submit.disabled = false;
+      }
+    });
+  });
+
+  // Sign-in: a discoverable passkey, so the page asks for nothing first.
+  $$('[data-passkey-login]').forEach((b) => {
+    const form = b.closest('form');
+    const err = form && $('.err', form);
+    const showErr = (m) => { if (err) { err.textContent = m || ''; err.hidden = !m; } };
+    if (!passkeysWork()) {
+      b.closest('.acts').hidden = true;
+      $$('[data-passkey-or]').forEach((x) => { x.hidden = true; });
+      return;
+    }
+    b.addEventListener('click', async () => {
+      showErr('');
+      b.disabled = true;
+      try {
+        const o = await call('POST', '/admin/passkey/options');
+        let a;
+        try {
+          a = await navigator.credentials.get({
+            publicKey: { challenge: fromB64u(o.challenge), rpId: o.rpId, userVerification: 'required', timeout: 120000 },
+          });
+        } catch (x) {
+          throw passkeyError(x, 'Passkey sign-in was cancelled.');
+        }
+        const r = a.response;
+        await call('POST', '/admin/passkey', {
+          challengeId: o.challengeId,
+          credential: {
+            id: a.id,
+            clientDataJSON: toB64u(r.clientDataJSON),
+            authenticatorData: toB64u(r.authenticatorData),
+            signature: toB64u(r.signature),
+            userHandle: r.userHandle ? toB64u(r.userHandle) : null,
+          },
+        });
+        location.assign((form && form.dataset.then) || '/admin');
+      } catch (x) {
+        showErr(x.message);
+        b.disabled = false;
+      }
+    });
+  });
+
   // Storage limit for one person.
   const limitDlg = $('dialog[data-dialog=limit]');
   let limitPath = '';

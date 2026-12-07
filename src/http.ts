@@ -30,7 +30,10 @@ export type ErrorCode =
   | "too_many_attempts"
   | "invite_invalid"
   | "cannot_remove_owner"
-  | "code_required";
+  | "code_required"
+  | "reauth_required"
+  | "passkey_limit"
+  | "passkeys_unavailable";
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 

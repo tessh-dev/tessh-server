@@ -40,7 +40,7 @@ export function limitByIp(req: Request): void {
   hits.set(key, { count: 1, since: now });
 }
 
-interface Challenge {
+export interface Challenge {
   id: string;
   user_id: string | null;
   purpose: string;
@@ -50,7 +50,9 @@ interface Challenge {
   expires_at: string;
 }
 
-async function issueChallenge(env: Env, purpose: "register" | "login" | "reauth", extra: { userId?: string; userHandle?: string; email?: string } = {}) {
+export type ChallengePurpose = "register" | "login" | "reauth" | "panel_register" | "panel_login";
+
+export async function issueChallenge(env: Env, purpose: ChallengePurpose, extra: { userId?: string; userHandle?: string; email?: string } = {}) {
   const id = crypto.randomUUID();
   const nonce = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const now = Date.now();
@@ -69,7 +71,7 @@ async function issueChallenge(env: Env, purpose: "register" | "login" | "reauth"
 }
 
 /** Single use: the row is gone before anything is verified, so a failed attempt cannot be retried. */
-async function consumeChallenge(env: Env, id: unknown, purpose: string): Promise<Challenge | null> {
+export async function consumeChallenge(env: Env, id: unknown, purpose: ChallengePurpose): Promise<Challenge | null> {
   if (typeof id !== "string" || id.length > 64) return null;
   const c = await env.DB.prepare("DELETE FROM webauthn_challenges WHERE id = ? RETURNING id, user_id, purpose, nonce, user_handle, email, expires_at")
     .bind(id)
@@ -79,7 +81,7 @@ async function consumeChallenge(env: Env, id: unknown, purpose: string): Promise
 }
 
 /** Strict base64url (no padding), decoded; null when it is not. */
-function bytesFromB64url(v: unknown, max = 8192): Uint8Array | null {
+export function bytesFromB64url(v: unknown, max = 8192): Uint8Array | null {
   if (typeof v !== "string" || v.length > max || !/^[A-Za-z0-9_-]*$/.test(v)) return null;
   try {
     return fromB64url(v);

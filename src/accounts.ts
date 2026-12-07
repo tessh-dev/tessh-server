@@ -237,7 +237,11 @@ export function signUpStatements(env: Env, signUp: SignUp, userId: string, now: 
   return [
     ...(signUp.code ? consumeInviteStatements(env, signUp.code, userId, now) : []),
     ...(signUp.owner
-      ? [env.DB.prepare("INSERT INTO settings (key, value) VALUES ('owner_user_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(userId)]
+      ? [
+          env.DB.prepare("INSERT INTO settings (key, value) VALUES ('owner_user_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(userId),
+          // A new owner: the previous owner's passkeys for the panel stop working.
+          env.DB.prepare("DELETE FROM panel_passkeys WHERE user_id != ?").bind(userId),
+        ]
       : []),
     // The owner's Tessh account is the admin login now: an older separate admin login and its browsers end here.
     ...(signUp.setup ? [env.DB.prepare("DELETE FROM owner"), env.DB.prepare("DELETE FROM owner_sessions")] : []),
@@ -464,7 +468,7 @@ async function changePassword(req: Request, env: Env): Promise<Response> {
 }
 
 export function deleteUserStatements(env: Env, userId: string): Statement[] {
-  return ["approval_lookup_failures", "approvals", "recovery_tokens", "login_challenges", "webauthn_challenges", "passkeys", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"]
+  return ["approval_lookup_failures", "approvals", "recovery_tokens", "login_challenges", "webauthn_challenges", "passkeys", "panel_passkeys", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"]
     .map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId))
     // The failure tables have no FK (keyed by email), so they must go before the users row does.
     .concat(

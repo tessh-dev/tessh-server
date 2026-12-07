@@ -106,7 +106,7 @@ const tooMany = (since: number, now: number) =>
  * unless the attempt turns out to be a failure. The shared cap of 50 only stops addresses that already have a failure
  * in the window, so the owner on a clean address isn't locked out by a small attack; past 200 failures everyone waits.
  */
-function reserve(key: string, now = Date.now()): () => void {
+export function reserve(key: string, now = Date.now()): () => void {
   prune(now);
   const a = attempts.get(key);
   if (a && a.count >= MAX_WRONG) throw tooMany(a.since, now);
@@ -431,7 +431,7 @@ export function checkWrite(req: Request, origins: string[]): void {
 }
 
 /** Throws unless the request carries a live owner session. Writes also need the panel header and a same-origin Origin. */
-export async function requireOwner(env: Env, req: Request): Promise<{ tokenHash: string }> {
+export async function requireOwner(env: Env, req: Request): Promise<{ tokenHash: string; createdAt: string }> {
   const token = tokenOf(req);
   if (!token) throw unauthorized();
   const tokenHash = sha256hex(token);
@@ -446,7 +446,7 @@ export async function requireOwner(env: Env, req: Request): Promise<{ tokenHash:
   if (now - seen >= TOUCH_MS) {
     await env.DB.prepare("UPDATE owner_sessions SET last_seen_at = ? WHERE token_hash = ?").bind(new Date(now).toISOString(), tokenHash).run();
   }
-  return { tokenHash };
+  return { tokenHash, createdAt: row.created_at };
 }
 
 export interface OwnerSessionInfo {

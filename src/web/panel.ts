@@ -30,6 +30,17 @@ import {
 } from "../owner.ts";
 import { ownerJoinLink } from "../invites.ts";
 import { auditStatement, createPanelRequest, pollPanelRequest, redeemBackupGrant } from "../panel-requests.ts";
+import {
+  FRESH_SIGN_IN_MS,
+  canSignInWithPasskey,
+  listPanelPasskeys,
+  panelLogin,
+  panelLoginOptions,
+  panelRegister,
+  panelRegisterOptions,
+  panelRelyingParty,
+  removePanelPasskey,
+} from "../panel-passkeys.ts";
 import { qrSVG } from "../qr.ts";
 import { ADDRESS_HINT, originFor, saveSetting, type SettingKey } from "../settings.ts";
 import { checkNow, updateStatus } from "../updates.ts";
@@ -261,6 +272,12 @@ function auditText(action: string, d: Record<string, unknown>): { text: string; 
       return { text: "You downloaded a backup, approved in the Tessh app", icon: "gear" };
     case "panel_app_login":
       return { text: "You signed in to the panel with the Tessh app", icon: "lock" };
+    case "panel_passkey_login":
+      return { text: "You signed in to the panel with a passkey", icon: "lock" };
+    case "panel_passkey_add":
+      return { text: `You added a passkey for this page (${s("name") || "a browser"})`, icon: "lock" };
+    case "panel_passkey_remove":
+      return { text: `You removed a passkey for this page (${s("name") || "a browser"})`, icon: "lock" };
     case "sessions_end_others":
       return { text: "You signed out your other sessions", icon: "lock" };
   }
@@ -500,11 +517,12 @@ async function saveSettings(env: Env, actor: string, b: Record<string, unknown>)
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 async function api(req: Request, env: Env, path: string, url: URL): Promise<Response> {
-  const { tokenHash } = await requireOwner(env, req);
+  const { tokenHash, createdAt } = await requireOwner(env, req);
   const host = new URL(originFor(req, env)).host;
   const m = req.method;
   if (m === "GET" || m === "HEAD") {
     if (path === "overview") return json(await overview(env, host));
+    if (path === "panel-passkeys") return json({ available: panelRelyingParty(req, env) !== null, passkeys: await listPanelPasskeys(env, req) });
     if (path === "team") return json({ people: await people(env, host) });
     if (path === "activity") return json({ events: await activity(env, await activityUser(env, url)) });
     throw notFound();
@@ -524,6 +542,9 @@ async function api(req: Request, env: Env, path: string, url: URL): Promise<Resp
     throw notFound();
   }
   if (path === "invites" && m === "POST") return newInvite(req, env, actor, b);
+  if (path === "panel-passkeys/register/options" && m === "POST") return panelRegisterOptions(env, req, createdAt, b);
+  if (path === "panel-passkeys/register" && m === "POST") return panelRegister(env, req, actor, b);
+  if ((r = /^panel-passkeys\/([^/]+)$/.exec(path)) && m === "DELETE") return removePanelPasskey(env, actor, r[1]);
   if ((r = /^invites\/([^/]+)$/.exec(path)) && m === "DELETE") {
     if (!CODE_RE.test(r[1])) throw notFound("Invite not found");
     return removeInvite(env, actor, r[1]);
@@ -615,7 +636,7 @@ function health(env: Env, origin: string): Health {
 }
 
 async function pages(req: Request, env: Env, path: string, url: URL): Promise<string> {
-  const { tokenHash } = await requireOwner(env, req);
+  const { tokenHash, createdAt } = await requireOwner(env, req);
   const origin = originFor(req, env);
   const host = new URL(origin).host;
   const owner: OwnerInfo = (await ownerInfo(env)) ?? { kind: "account", email: "", totp: false, password: true };
@@ -652,7 +673,12 @@ async function pages(req: Request, env: Env, path: string, url: URL): Promise<st
     const sessions = (await listOwnerSessions(env, tokenHash)).filter(
       (s) => now - Date.parse(s.last_seen_at) < SESSION_IDLE_MS && now - Date.parse(s.created_at) < SESSION_MAX_MS,
     );
-    return renderSettings(ctx, owner, sessions);
+    // Panel passkeys need the owner's Tessh account and an address WebAuthn accepts; otherwise the section is hidden.
+    const passkeys =
+      owner.kind === "account" && panelRelyingParty(req, env)
+        ? { list: await listPanelPasskeys(env, req), fresh: now - Date.parse(createdAt) < FRESH_SIGN_IN_MS }
+        : null;
+    return renderSettings(ctx, owner, sessions, passkeys);
   }
   if (path === "maintenance") return renderMaintenance(ctx, owner, health(env, origin));
   throw notFound();
@@ -677,7 +703,19 @@ async function login(req: Request, env: Env): Promise<Response> {
   // The Tessh app can approve once the owner's account exists.
   const info = account ? await ownerInfo(env) : null;
   const app = info?.kind === "account";
-  return html(req, renderLogin(env, account ? "account" : "legacy", account && legacyLeft, app, !app || info.password));
+  const passkey = app && (await canSignInWithPasskey(env, req));
+  return html(req, renderLogin(env, account ? "account" : "legacy", account && legacyLeft, app, !app || info.password, passkey));
+}
+
+/**
+ * "Sign in with a passkey" (panel-passkeys.ts): `/admin/passkey/options` gives a challenge, `/admin/passkey` checks the
+ * passkey and signs in. Same-origin panel writes; no session needed.
+ */
+async function passkeyLogin(req: Request, env: Env, path: string): Promise<Response> {
+  if (req.method !== "POST") throw new HttpError("invalid_request", 405, "Method not allowed", undefined, { allow: "POST" });
+  checkWrite(req, [new URL(originFor(req, env)).origin]);
+  const b = await body(req);
+  return path === "passkey/options" ? panelLoginOptions(env, req) : panelLogin(env, req, b);
 }
 
 /**
@@ -707,10 +745,12 @@ export async function panelRoutes(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, "").slice("/admin".length).replace(/^\//, "");
   const isAppRequest = path === "app-request" || path === "app-request/poll";
-  const isApi = path === "api" || path.startsWith("api/") || isAppRequest;
+  const isPasskey = path === "passkey" || path === "passkey/options";
+  const isApi = path === "api" || path.startsWith("api/") || isAppRequest || isPasskey;
   try {
     if (path === "login") return secure(await login(req, env));
     if (isAppRequest) return secure(await appRequest(req, env, path));
+    if (isPasskey) return secure(await passkeyLogin(req, env, path));
     if (isApi) return secure(await api(req, env, path.slice(4), url));
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError("invalid_request", 405, "Method not allowed", undefined, { allow: "GET, HEAD" });
     return secure(html(req, await pages(req, env, path, url)));

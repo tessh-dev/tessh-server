@@ -41,7 +41,7 @@ types the address and their invite code (any case, the dash is optional).
 
 - **Sync** hosts, snippets, settings and synced keys. Encrypted on the device; the server only stores blobs.
 - **Key pages** at `https://your-server/<username>` with a one-line installer for your servers.
-- **Passkeys, device approval and panel sign-in with the app**: sign in with a passkey in the Tessh apps, approve new devices from one you already use, and sign in to the panel by approving in the app.
+- **Passkeys, device approval and panel sign-in with the app**: sign in with a passkey in the Tessh apps, approve new devices from one you already use, and sign in to the panel by approving in the app or with a passkey made for the panel.
 - **A panel** for people, invites, storage, backups and updates.
 
 ## Docs
