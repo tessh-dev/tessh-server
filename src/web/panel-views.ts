@@ -478,7 +478,7 @@ export function renderActivity(ctx: PanelContext, events: ActivityEvent[], who: 
 }
 
 /** "Safari on Mac" from a user agent, as near as can be told. */
-function browserName(agent: string): string {
+export function browserName(agent: string): string {
   const browser = /Edg\//.test(agent) ? "Edge" : /Firefox\//.test(agent) ? "Firefox" : /Chrome\//.test(agent) ? "Chrome" : /Safari\//.test(agent) ? "Safari" : "A browser";
   const os = /iPhone|iPad/.test(agent) ? "iPhone or iPad" : /Mac OS X|Macintosh/.test(agent) ? "Mac" : /Android/.test(agent) ? "Android" : /Windows/.test(agent) ? "Windows" : /Linux/.test(agent) ? "Linux" : "";
   return os ? `${browser} on ${os}` : browser;
@@ -649,18 +649,36 @@ ${updates}
 <div class="fg"><div class="fr"><label for="backup-pw">${account ? "Master password" : "Password"}</label><input id="backup-pw" type="password" required autocomplete="current-password" name="password"></div></div>${
     owner.totp ? `<div class="otp-box" id="backup-code" data-otp data-name="code" data-label="Authenticator code"></div>` : ""
   }
-<p class="err" role="alert" hidden></p>
-<div class="acts"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button type="submit" class="btn primary grow">Download</button></div>
+<p class="err" role="alert" hidden></p>${account ? appRequestBlock() : ""}
+<div class="acts"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button>${
+    account ? `<button type="button" class="btn ghost grow" data-app-request="backup">Use the Tessh app</button>` : ""
+  }<button type="submit" class="btn primary grow">Download</button></div>
 </form></dialog>`;
   return layout(ctx, "maintenance", { title: "Maintenance", sub: "Backups and updates" }, inner, dialogs);
 }
 
 /**
+ * Where "Use the Tessh app" shows its request (panel.js fills it): the code to type in the app, the words the app
+ * should show, and how it's going.
+ */
+function appRequestBlock(): string {
+  return `
+<div class="appreq" data-app-panel hidden>
+<p class="cap">Open Tessh on your phone or computer → Account → Sign in a new device, and type this code:</p>
+<p class="appcode mono" data-app-code></p>
+<p class="cap">Check the app shows these words:</p>
+<p class="appwords" data-app-words></p>
+<p class="cap" role="status" data-app-status>Waiting for the app…</p>
+</div>`;
+}
+
+/**
  * The panel's sign-in. `account`: the owner's Tessh account, the key worked out in the browser (login.js), with a
  * note while an older admin login is still there to retire. `legacy`: that older admin login, for a server whose
- * owner hasn't made their Tessh account yet.
+ * owner hasn't made their Tessh account yet. `app`: offer "Use the Tessh app" (the owner's Tessh account exists to
+ * approve it).
  */
-export function renderLogin(env: Env, mode: "account" | "legacy", retiring = false): string {
+export function renderLogin(env: Env, mode: "account" | "legacy", retiring = false, app = false): string {
   const account = mode === "account";
   const intro = account
     ? `<p class="sub">The admin page for ${esc(env.SETTINGS.name)}. Use your Tessh account: the same email and master password as in the app.</p>${
@@ -681,7 +699,9 @@ ${intro}
 <div class="otp-box" id="code" data-code-row data-otp data-name="code" data-label="Authenticator code" hidden></div>
 <p class="err" role="alert" hidden></p>
 <div class="acts"><button class="btn primary grow" type="submit">Sign in</button></div>
-${account ? `<p class="cap center">Your password stays in this browser: it works out the key itself, like the app does.</p>` : ""}
+${account ? `<p class="cap center">Your password stays in this browser: it works out the key itself, like the app does.</p>` : ""}${
+    app ? `<div class="acts"><button type="button" class="btn ghost grow" data-app-request="login">Use the Tessh app</button></div>${appRequestBlock()}` : ""
+  }
 </form></main>`;
   return page({ title: `Sign in · ${env.SETTINGS.name}`, body, script: "panel" });
 }

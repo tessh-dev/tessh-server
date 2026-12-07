@@ -28,6 +28,7 @@ import {
   startTotp,
 } from "../owner.ts";
 import { ownerJoinLink } from "../invites.ts";
+import { auditStatement, createPanelRequest, pollPanelRequest, redeemBackupGrant } from "../panel-requests.ts";
 import { qrSVG } from "../qr.ts";
 import { ADDRESS_HINT, originFor, saveSetting, type SettingKey } from "../settings.ts";
 import { checkNow, updateStatus } from "../updates.ts";
@@ -247,6 +248,10 @@ function auditText(action: string, d: Record<string, unknown>): { text: string; 
       return { text: "You turned off the authenticator", icon: "lock" };
     case "backup.download":
       return { text: "You downloaded a backup", icon: "gear" };
+    case "panel_app_backup":
+      return { text: "You downloaded a backup, approved in the Tessh app", icon: "gear" };
+    case "panel_app_login":
+      return { text: "You signed in to the panel with the Tessh app", icon: "lock" };
     case "sessions_end_others":
       return { text: "You signed out your other sessions", icon: "lock" };
   }
@@ -406,11 +411,16 @@ async function removeInvite(env: Env, actor: string, code: string): Promise<Resp
   return json({ ok: true });
 }
 
-/** The whole database, after the owner confirms with their password (and code). It holds every account's hashes and wrapped keys. */
+/**
+ * The whole database, after the owner confirms with their password (and code), or with a one-use grant from approving
+ * in the Tessh app (panel-requests.ts). It holds every account's hashes and wrapped keys.
+ */
 async function downloadBackup(req: Request, env: Env, actor: string, b: Record<string, unknown>): Promise<Response> {
-  await confirmOwner(env, req, { password: b.password, authKey: b.authKey, code: b.code });
+  const viaApp = b.grant !== undefined;
+  if (viaApp) await redeemBackupGrant(env, b.grant);
+  else await confirmOwner(env, req, { password: b.password, authKey: b.authKey, code: b.code });
   const file = backupBytes(env);
-  await audit(env, actor, "backup.download", null).run();
+  await (viaApp ? auditStatement(env, actor, "panel_app_backup") : audit(env, actor, "backup.download", null)).run();
   return new Response(file, {
     headers: {
       "content-type": "application/octet-stream",
@@ -655,7 +665,22 @@ async function login(req: Request, env: Env): Promise<Response> {
   }
   const account = await usesAccount(env);
   const legacyLeft = !!(await env.DB.prepare("SELECT 1 FROM owner WHERE id = 1").first());
-  return html(req, renderLogin(env, account ? "account" : "legacy", account && legacyLeft));
+  // The Tessh app can approve once the owner's account exists.
+  const app = account && (await ownerInfo(env))?.kind === "account";
+  return html(req, renderLogin(env, account ? "account" : "legacy", account && legacyLeft, app));
+}
+
+/**
+ * "Use the Tessh app" (panel-requests.ts): `/admin/app-request` makes a request, `/admin/app-request/poll` asks after
+ * it. Same-origin panel writes. A sign-in needs no session; a backup request needs the owner's.
+ */
+async function appRequest(req: Request, env: Env, path: string): Promise<Response> {
+  if (req.method !== "POST") throw new HttpError("invalid_request", 405, "Method not allowed", undefined, { allow: "POST" });
+  checkWrite(req, [new URL(originFor(req, env)).origin]);
+  const b = await body(req);
+  if (path === "app-request/poll") return pollPanelRequest(env, req, b);
+  if (b.purpose === "backup") await requireOwner(env, req);
+  return createPanelRequest(env, req, b.purpose);
 }
 
 const html = (req: Request, page: string, status = 200) =>
@@ -671,9 +696,11 @@ function secure(res: Response): Response {
 export async function panelRoutes(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, "").slice("/admin".length).replace(/^\//, "");
-  const isApi = path === "api" || path.startsWith("api/");
+  const isAppRequest = path === "app-request" || path === "app-request/poll";
+  const isApi = path === "api" || path.startsWith("api/") || isAppRequest;
   try {
     if (path === "login") return secure(await login(req, env));
+    if (isAppRequest) return secure(await appRequest(req, env, path));
     if (isApi) return secure(await api(req, env, path.slice(4), url));
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError("invalid_request", 405, "Method not allowed", undefined, { allow: "GET, HEAD" });
     return secure(html(req, await pages(req, env, path, url)));

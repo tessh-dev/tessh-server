@@ -2,8 +2,10 @@
 // everything else is the public key pages (`/<username>`, `/<username>/install.sh`, ...). `/join/<code>` is the
 // invite page.
 import { accountRoutes } from "./accounts.ts";
+import { approvalRoutes } from "./approvals.ts";
 import type { Signups } from "./config.ts";
 import type { Database } from "./db.ts";
+import { panelRequestRoutes } from "./panel-requests.ts";
 import { keypageRoutes } from "./keypage.ts";
 import { joinRoutes } from "./web/join.ts";
 import { keysHost } from "./keys-host.ts";
@@ -70,6 +72,8 @@ export function serverInfo(req: Request, env: Env) {
     /** The code field takes the setup code from the server's log. */
     setupCode: setup,
     instance: env.INSTANCE_ID,
+    /** Device approval (`/v1/approvals*`), and the owner panel's app requests through it. */
+    approvals: true,
   };
 }
 
@@ -82,6 +86,8 @@ async function api(req: Request, env: Env): Promise<Response> {
   const res =
     (await twoStepRoutes(req, env)) ??
     (await accountRoutes(req, env)) ??
+    (await approvalRoutes(req, env)) ??
+    (await panelRequestRoutes(req, env)) ??
     (await recoveryRoutes(req, env)) ??
     (await syncRoutes(req, env)) ??
     (await keypageRoutes(req, env));

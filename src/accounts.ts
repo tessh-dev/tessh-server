@@ -44,10 +44,13 @@ export function b64Field(v: unknown, name: string, len?: number): string {
   return v as string;
 }
 
+/** The platforms of Tessh's apps; the same list Tessh Cloud accepts. */
+export const DEVICE_PLATFORMS: readonly string[] = ["macos", "ios", "web", "windows", "android"];
+
 export function parseDevice(v: unknown): { name: string; platform: string } {
   const d = obj(v, "device");
   if (typeof d.name !== "string" || d.name.length < 1 || d.name.length > 64) throw invalid("Invalid device name");
-  if (d.platform !== "macos" && d.platform !== "ios" && d.platform !== "web") throw invalid("Invalid device platform");
+  if (typeof d.platform !== "string" || !DEVICE_PLATFORMS.includes(d.platform)) throw invalid("Invalid device platform");
   return { name: d.name, platform: d.platform };
 }
 
@@ -424,7 +427,7 @@ async function changePassword(req: Request, env: Env): Promise<Response> {
 }
 
 export function deleteUserStatements(env: Env, userId: string): Statement[] {
-  return ["recovery_tokens", "login_challenges", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"]
+  return ["approval_lookup_failures", "approvals", "recovery_tokens", "login_challenges", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"]
     .map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId))
     // The failure tables have no FK (keyed by email), so they must go before the users row does.
     .concat(
@@ -511,6 +514,11 @@ export async function accountRoutes(req: Request, env: Env): Promise<Response | 
   }
   if (m === "PUT" && pathname === "/v1/account/username") return setUsername(req, env);
   if (m === "PUT" && pathname === "/v1/account/password") return changePassword(req, env);
+  if (m === "DELETE" && pathname === "/v1/account/password") {
+    // A self-hosted account always keeps its master password: it is the only way in (no passkeys here).
+    await authenticate(req, env, { allowSuspended: true });
+    throw new HttpError("last_sign_in_method", 409, "Your master password is the only way to sign in to this server, so it can't be removed");
+  }
   if (m === "DELETE" && pathname === "/v1/account") return deleteAccount(req, env);
   if (m === "GET" && pathname === "/v1/devices") return listDevices(req, env);
   const um = /^\/v1\/username\/([^/]+)$/.exec(pathname);

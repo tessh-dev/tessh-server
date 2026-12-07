@@ -40,7 +40,7 @@ export function encodeBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
-function randomBase64Url32(): string {
+export function randomBase64Url32(): string {
   const raw = crypto.getRandomValues(new Uint8Array(32));
   return encodeBase64(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }

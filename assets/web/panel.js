@@ -258,9 +258,11 @@
   }
 
   // Sign-in: a second step for the authenticator code when the server asks for it.
+  // A sign-in page without a code row (no password form) skips this.
   const login = $('form[data-login]');
-  if (login) {
-    const codeRow = $('[data-code-row]', login);
+  const loginCodeRow = login && $('[data-code-row]', login);
+  if (login && loginCodeRow) {
+    const codeRow = loginCodeRow;
     const field = codeField(
       codeRow,
       async (code) => call('POST', login.dataset.api, Object.assign(await formBody(login), { code })),
@@ -278,12 +280,12 @@
   }
 
   // ---- Backup download: confirm with the password (and code), then save the file the server sends ----
-  async function download(form) {
+  async function download(form, body) {
     const res = await fetch(form.dataset.download, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-tessh-owner': '1' },
-      body: JSON.stringify(await formBody(form)),
+      body: JSON.stringify(body || (await formBody(form))),
     });
     if (!res.ok) {
       let data = {};
@@ -308,6 +310,14 @@
     const show = (m) => { err.textContent = m || ''; err.hidden = !m; };
     const saved = () => { form.closest('dialog').close(); say('Backup downloaded'); };
     const box = $('[data-otp]', form);
+    form.addEventListener('app-approved', async (e) => {
+      try {
+        await download(form, { grant: e.detail.grant });
+        saved();
+      } catch (x) {
+        show(x.message);
+      }
+    });
     const field = box && codeField(box, async () => {
       show('');
       if (!$('input[name=password]', form).value) {
@@ -341,6 +351,68 @@
     });
   });
 
+  // ---- Use the Tessh app: show a code and four words, then poll every 3 s until the app answers ----
+  // Sign-in goes to the panel; a backup hands its grant to the backup form (an 'app-approved' event).
+  const POLL_MS = 3000;
+  const appStops = [];
+  $$('[data-app-request]').forEach((b) => {
+    const form = b.closest('form');
+    const box = $('[data-app-panel]', form);
+    const err = $('.err', form);
+    const showErr = (m) => { if (err) { err.textContent = m || ''; err.hidden = !m; } };
+    let timer = 0;
+    const stop = (message) => {
+      clearTimeout(timer);
+      timer = 0;
+      b.disabled = false;
+      if (message !== undefined) $('[data-app-status]', box).textContent = message;
+    };
+    const reset = () => { stop(); box.hidden = true; };
+    appStops.push(reset);
+    const dlg = b.closest('dialog');
+    if (dlg) dlg.addEventListener('close', reset);
+    b.addEventListener('click', async () => {
+      stop();
+      showErr('');
+      b.disabled = true;
+      let r;
+      try {
+        r = await call('POST', '/admin/app-request', { purpose: b.dataset.appRequest });
+      } catch (x) {
+        b.disabled = false;
+        showErr(x.message);
+        return;
+      }
+      $('[data-app-code]', box).textContent = r.code;
+      $('[data-app-words]', box).textContent = r.checkWords.join(' ');
+      $('[data-app-status]', box).textContent = 'Waiting for the app…';
+      box.hidden = false;
+      const expires = Date.parse(r.expiresAt);
+      let finalPolled = false;
+      const expired = () => stop('This request expired. Start again.');
+      const tick = async () => {
+        // The server gives an approval 60 s grace past expiresAt: ask once more after it before giving up.
+        const late = Date.now() >= expires;
+        if (late && finalPolled) return expired();
+        if (late) finalPolled = true;
+        let p;
+        try {
+          p = await call('POST', '/admin/app-request/poll', { id: r.id, pollToken: r.pollToken });
+        } catch (x) {
+          return x.code === 'not_found' ? expired() : stop(x.message);
+        }
+        if (!timer) return; // stopped while asking
+        if (p.status === 'pending' && !late) { timer = setTimeout(tick, POLL_MS); return; }
+        if (p.status === 'denied') return stop('Declined in the app.');
+        if (p.status !== 'approved') return expired();
+        stop('Approved');
+        if (p.grant) form.dispatchEvent(new CustomEvent('app-approved', { detail: { grant: p.grant } }));
+        else location.assign(form.dataset.then || '/admin');
+      };
+      timer = setTimeout(tick, POLL_MS);
+    });
+  });
+
   // ---- Dialogs ----
   function openDialog(name) {
     const d = $(`dialog[data-dialog="${name}"]`);
@@ -348,6 +420,7 @@
     $$('.err', d).forEach((x) => { x.hidden = true; });
     $$('input', d).forEach((x) => { x.value = ''; });
     if (dialogFields.has(d)) dialogFields.get(d).reset();
+    appStops.forEach((f) => f());
     d.showModal();
     return d;
   }

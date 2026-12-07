@@ -366,3 +366,7 @@ input.fieldi{width:100%;outline:0;color:var(--ink)}
 .welft{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px}
 .welft small{color:var(--muted);font-size:12.5px}
 @media (max-width:560px){.dlg.wel .srow{grid-template-columns:1fr;gap:8px}}
+.appreq{margin-top:16px;padding:12px 14px;border-radius:10px;background:var(--accent-soft)}
+.appreq .cap{margin:0 0 6px}
+.appcode{font-size:22px;letter-spacing:.08em;color:var(--ink);margin:0 0 10px}
+.appwords{font-size:15px;color:var(--ink);margin:0 0 10px;word-spacing:.3em}

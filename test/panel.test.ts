@@ -139,6 +139,13 @@ describe("panel pages", () => {
     expect(html).toContain("Remove");
   });
 
+  it("the Team list has no passkey counts or chips", async () => {
+    await registerUser("plain@x.com");
+    const html = await (await panel("GET", "/admin/team")).text();
+    expect(html).toContain("plain@x.com");
+    expect(html).not.toMatch(/passkey/i);
+  });
+
   it("a person without a username has no key page link", async () => {
     const { userId } = await registerUser("nokey@x.com");
     const html = await (await panel("GET", `/admin/team/${userId}`)).text();
