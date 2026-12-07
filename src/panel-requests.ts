@@ -1,15 +1,15 @@
 // The owner panel's "Use the Tessh app": instead of typing the master password, the panel shows a code and four check
 // words, the owner types the code in their app (Account → Sign in a new device, the usual approval lookup), checks the
-// words and approves with a fresh password or passkey check. The panel's poll then signs the browser in (`login`) or
+// words and approves with a fresh password check. The panel's poll then signs the browser in (`login`) or
 // hands it a one-use grant the backup download takes in place of the password (`backup`). Approval stands in for
 // two-step: it needs the owner's signed-in device and a fresh check there.
-import { obj } from "./accounts.ts";
+import { obj, requireAuthKey } from "./accounts.ts";
 import { newCode } from "./approval-code.ts";
 import { authenticate, randomBase64Url32, sha256Hex, timingSafeEqualHex } from "./auth.ts";
 import { HttpError, clientIP, json, limitKey, readJSON } from "./http.ts";
 import type { Env } from "./index.ts";
 import { createOwnerSession } from "./owner.ts";
-import { limitByIp, requireReauth } from "./passkeys.ts";
+import { limitByIp } from "./ip-limit.ts";
 import { browserName } from "./web/panel-views.ts";
 import { WORDS } from "./words.ts";
 
@@ -204,8 +204,8 @@ async function decide(req: Request, env: Env, approve: boolean): Promise<Respons
     .bind(id, new Date().toISOString())
     .first<{ expires_at: string }>();
   if (!row) throw notFound();
-  // The fresh check: password auth key or a passkey assertion, as for device approval.
-  if (approve) await requireReauth(env, req, a.userId, b);
+  // The fresh check: the master password's auth key, as for device approval.
+  if (approve) await requireAuthKey(env, a.userId, b.authKey);
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   const r = approve

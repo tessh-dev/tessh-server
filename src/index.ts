@@ -6,7 +6,6 @@ import { approvalRoutes } from "./approvals.ts";
 import type { Signups } from "./config.ts";
 import type { Database } from "./db.ts";
 import { panelRequestRoutes } from "./panel-requests.ts";
-import { passkeyRoutes } from "./passkeys.ts";
 import { keypageRoutes } from "./keypage.ts";
 import { joinRoutes } from "./web/join.ts";
 import { keysHost } from "./keys-host.ts";
@@ -73,8 +72,6 @@ export function serverInfo(req: Request, env: Env) {
     /** The code field takes the setup code from the server's log. */
     setupCode: setup,
     instance: env.INSTANCE_ID,
-    /** Passkey sign-up, sign-in and management (`/v1/passkeys/*`). */
-    passkeys: true,
     /** Device approval (`/v1/approvals*`), and the owner panel's app requests through it. */
     approvals: true,
   };
@@ -89,7 +86,6 @@ async function api(req: Request, env: Env): Promise<Response> {
   const res =
     (await twoStepRoutes(req, env)) ??
     (await accountRoutes(req, env)) ??
-    (await passkeyRoutes(req, env)) ??
     (await approvalRoutes(req, env)) ??
     (await panelRequestRoutes(req, env)) ??
     (await recoveryRoutes(req, env)) ??
@@ -100,7 +96,7 @@ async function api(req: Request, env: Env): Promise<Response> {
 }
 
 /** While the server is not set up only the setup page, its assets, the probes and making the owner account are served. */
-const BEFORE_SETUP = new Set(["/v1/health", "/v1/server", "/v1/prelogin", "/v1/register", "/v1/passkeys/register/options", "/v1/passkeys/register"]);
+const BEFORE_SETUP = new Set(["/v1/health", "/v1/server", "/v1/prelogin", "/v1/register"]);
 function notSetUp(req: Request, pathname: string): Response | null {
   if (pathname === "/start" || pathname.startsWith("/start/") || pathname.startsWith("/_/")) return null;
   if (BEFORE_SETUP.has(pathname)) return null;

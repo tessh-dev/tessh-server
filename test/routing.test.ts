@@ -11,7 +11,18 @@ describe("routing on one public URL", () => {
   it("serves the server info for the apps' custom server check", async () => {
     const res = await SELF.fetch("https://keys.test/v1/server");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ name: "Test server", version: "0.0.0-test", signups: "open", keysURL: "https://keys.test", setUp: true, ownerPending: true, setupCode: false, instance: "0123456789abcdef", passkeys: true, approvals: true });
+    expect(await res.json()).toEqual({ name: "Test server", version: "0.0.0-test", signups: "open", keysURL: "https://keys.test", setUp: true, ownerPending: true, setupCode: false, instance: "0123456789abcdef", approvals: true });
+  });
+
+  it("has no passkeys: /v1/server doesn't offer them and the routes don't exist", async () => {
+    const info = (await (await SELF.fetch("https://keys.test/v1/server")).json()) as Record<string, unknown>;
+    expect(info.approvals).toBe(true);
+    expect(info).not.toHaveProperty("passkeys");
+    for (const path of ["/v1/passkeys/login/options", "/v1/passkeys/register/options", "/v1/passkeys/register", "/v1/passkeys/login", "/v1/passkeys/reauth/options"]) {
+      const res = await SELF.fetch(`https://keys.test${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      expect(res.status).toBe(404);
+      expect(((await res.json()) as { error: string }).error).toBe("not_found");
+    }
   });
 
   it("routes by path, whatever the Host", async () => {

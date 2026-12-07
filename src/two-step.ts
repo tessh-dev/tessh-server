@@ -1,7 +1,6 @@
 import type { Statement, Value } from "./db.ts";
 import { authenticate, isGuardFailure, sha256Hex } from "./auth.ts";
-import { invalid, loginSuccess, obj } from "./accounts.ts";
-import { requireReauth } from "./passkeys.ts";
+import { invalid, loginSuccess, obj, requireAuthKey } from "./accounts.ts";
 import { HttpError, json, readJSON } from "./http.ts";
 import type { Env } from "./index.ts";
 import { backupCodeHash, base32Encode, matchStep, newBackupCode, normaliseBackupCode, open, seal } from "./totp.ts";
@@ -181,7 +180,7 @@ async function backupCodeStatements(env: Env, userId: string): Promise<{ codes: 
 async function start(req: Request, env: Env): Promise<Response> {
   const a = await authenticate(req, env);
   // The password too, so a stolen session token alone can't put the account behind an authenticator it controls.
-  await requireReauth(env, req, a.userId, obj(await readJSON(req), "body"));
+  await requireAuthKey(env, a.userId, obj(await readJSON(req), "body").authKey);
   if (await isEnabled(env, a.userId)) throw new HttpError("two_step_enabled", 409, "Two-step sign-in is already on");
   const u = await env.DB.prepare("SELECT email FROM users WHERE id = ?").bind(a.userId).first<{ email: string }>();
   if (!u) throw new HttpError("unauthorized", 401, "Missing or invalid token");

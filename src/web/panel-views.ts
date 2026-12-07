@@ -3,8 +3,7 @@
 import type { Env } from "../index.ts";
 import type { InviteRow } from "../invites.ts";
 import { NO_LIMIT } from "../limits.ts";
-import type { OwnerInfo, OwnerSessionInfo } from "../owner.ts";
-import type { PanelPasskey } from "../panel-passkeys.ts";
+import type { OwnerSessionInfo } from "../owner.ts";
 import { icons } from "./icons.ts";
 import { updateStatus, type Release, type UpdateStatus } from "../updates.ts";
 import type { ActivityEvent, Overview, Person } from "./panel.ts";
@@ -369,12 +368,6 @@ ${cap("Storage")}
   return layout(ctx, "devices", { title: "Devices", sub: whoLine(ctx, people) }, inner);
 }
 
-/** "2 passkeys" and "Passkey only" for the Team list; nothing for someone with neither. */
-function passkeyInfo(p: Person): string {
-  const count = p.passkeys > 0 ? `<span class="hide-s">${esc(plural(p.passkeys, "passkey", "passkeys"))}</span>` : "";
-  return `${count}${p.passkeyOnly ? ` <span class="chipn hide-s">Passkey only</span>` : ""}`;
-}
-
 function personRow(ctx: PanelContext, p: Person, open: boolean): string {
   const chips = `${p.role === "owner" ? ` <span class="chipn ink">Owner</span>` : ""}${p.suspended ? ` <span class="chipn">Suspended</span>` : ""}`;
   const key = p.keyPage
@@ -384,7 +377,7 @@ function personRow(ctx: PanelContext, p: Person, open: boolean): string {
     open ? "/admin/team" : `/admin/team/${esc(p.id)}`
   }" aria-expanded="${open}"><b>${esc(p.name)}${chips}</b></a><small>${esc(p.email)}</small></div><span class="r">${key}<span class="hide-s">${esc(
     plural(p.devices.length, "device", "devices"),
-  )}</span>${passkeyInfo(p)}${open ? icons.chevronDown : icons.chevron}</span></div>`;
+  )}</span>${open ? icons.chevronDown : icons.chevron}</span></div>`;
   if (!open) return head;
 
   const devices = p.devices.length
@@ -557,60 +550,7 @@ ${serverRows(ctx)}
 </dialog>`;
 }
 
-/**
- * "Passkeys for this page": the owner's panel passkeys for this address. `fresh`: the session is recent enough to add
- * one straight away; otherwise Add asks for the master password first (or, with no password, a new sign-in).
- */
-function passkeySection(ctx: PanelContext, owner: OwnerInfo, p: { list: PanelPasskey[]; fresh: boolean }): { html: string; dialog: string } {
-  const rows = p.list
-    .map(
-      (k) =>
-        `<div class="srow"><div><b>${esc(k.name)}</b><small>Added ${esc(ago(k.createdAt, ctx.now))} · ${
-          k.lastUsedAt ? `last used ${esc(ago(k.lastUsedAt, ctx.now))}` : "not used yet"
-        }</small></div><div class="btns">${action("Remove", {
-          method: "DELETE",
-          path: `/admin/api/panel-passkeys/${k.id}`,
-          tone: "danger",
-          confirm: { title: "Remove this passkey?", text: `${k.name} won't sign in to this page any more.`, ok: "Remove" },
-        })}</div></div>`,
-    )
-    .join("");
-  const full = p.list.length >= 10;
-  const add = full
-    ? `<small>Up to 10. Remove one to add another.</small>`
-    : `<button type="button" class="btn ghost sm" data-passkey-add${p.fresh ? "" : ` data-passkey-confirm`}>Add a passkey</button>`;
-  const html = `<div class="h">Passkeys for this page</div>
-<div class="rows" data-passkeys>
-<div class="srow"><div><b>${p.list.length === 0 ? "No passkeys yet" : `${p.list.length} ${p.list.length === 1 ? "passkey" : "passkeys"}`}</b><small>Signs you in to this admin page in this browser. Your Tessh app keeps its own passkey.</small></div><div class="btns">${add}</div></div>
-${rows}
-</div>`;
-  if (p.fresh || full) return { html, dialog: "" };
-  // Not a recent sign-in: confirm with the master password (and code) first, or sign in again without one.
-  const dialog = owner.password
-    ? `
-<dialog class="dlg" data-dialog="passkey-confirm" aria-labelledby="pk-title"><form method="dialog" data-passkey-form data-derive data-email="${esc(owner.email)}" novalidate>
-<h4 id="pk-title">Confirm it's you</h4><p class="cap">Then your browser makes the passkey.</p>
-<div class="fg"><div class="fr"><label for="pk-pw">Master password</label><input id="pk-pw" type="password" required autocomplete="current-password" name="password"></div></div>${
-        owner.totp ? `<div class="otp-box" id="pk-code" data-otp data-name="code" data-label="Authenticator code"></div>` : ""
-      }
-<p class="err" role="alert" hidden></p>
-<div class="acts"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button type="submit" class="btn primary grow">Continue</button></div>
-</form></dialog>`
-    : `
-<dialog class="dlg" data-dialog="passkey-confirm" aria-labelledby="pk-title"><form method="dialog">
-<h4 id="pk-title">Sign in again first</h4><p class="cap">Adding a passkey needs a sign-in from the last 10 minutes. Sign out, sign in with the Tessh app, then add it.</p>
-<div class="acts"><button class="btn ghost" value="cancel">Cancel</button>${action("Sign out", { method: "POST", path: "/admin/api/signout", then: "/admin/login", primary: true }).replace('class="btn primary sm"', 'class="btn primary grow"')}</div>
-</form></dialog>`;
-  return { html, dialog };
-}
-
-export function renderSettings(
-  ctx: PanelContext,
-  owner: OwnerInfo,
-  sessions: OwnerSessionInfo[],
-  passkeys: { list: PanelPasskey[]; fresh: boolean } | null = null,
-): string {
-  const pk = passkeys ? passkeySection(ctx, owner, passkeys) : { html: "", dialog: "" };
+export function renderSettings(ctx: PanelContext, owner: { kind: "account" | "legacy"; email: string; totp: boolean }, sessions: OwnerSessionInfo[]): string {
   // Kept in this browser only (theme.js); the server renders Dark and panel.js marks the saved choice.
   const appearance = seg(
     "theme",
@@ -643,9 +583,7 @@ ${serverRows(ctx)}
 <div class="rows">
 ${
     owner.kind === "account"
-      ? `<div class="srow"><div><b>Your Tessh account</b><small>${esc(owner.email)} · ${
-          owner.password ? "change its password and two-step sign-in in the Tessh app" : "its sign-in and two-step are managed in the Tessh app (Account settings)"
-        }</small></div><div class="btns">${
+      ? `<div class="srow"><div><b>Your Tessh account</b><small>${esc(owner.email)} · change its password and two-step sign-in in the Tessh app</small></div><div class="btns">${
           sessions.length > 1 ? action("Sign out other sessions", { method: "POST", path: "/admin/api/owner/sessions/end-others" }) : ""
         }</div></div>`
       : `<div class="srow"><div><b>Admin login</b><small>${esc(owner.email)} · until you make your Tessh account</small></div><div class="btns">${totp}<button type="button" class="btn ghost sm" data-open="password">Change password</button>${
@@ -654,14 +592,13 @@ ${
   }
 ${sessionRows}
 </div>
-${pk.html}
 <div class="h">This browser</div>
 <div class="rows">
 <div class="srow"><div><b>Appearance</b><small>Only the panel, only here</small></div><div>${appearance}</div></div>
 </div>`;
   const pw = (id: string, label: string, auto: string, extra = "") =>
     `<div class="fr"><label for="${id}">${label}</label><input id="${id}" type="password" required autocomplete="${auto}"${extra}></div>`;
-  const dialogs = owner.kind === "account" ? pk.dialog : `
+  const dialogs = owner.kind === "account" ? "" : `
 <dialog class="dlg" data-dialog="password" aria-labelledby="pw-title"><form method="dialog" data-api="/admin/api/owner/password" novalidate>
 <h4 id="pw-title">Change password</h4><p class="cap">Your other sessions are signed out.</p>
 <div class="fg">${pw("pw-current", "Current", "current-password", ' name="current"')}${pw("pw-next", "New", "new-password", ' name="next" minlength="12" placeholder="At least 12 characters"')}</div>
@@ -684,7 +621,7 @@ ${pk.html}
   return layout(ctx, "settings", { title: "Settings", sub: "Changes save as you go" }, inner, dialogs);
 }
 
-export function renderMaintenance(ctx: PanelContext, owner: OwnerInfo, h: Health): string {
+export function renderMaintenance(ctx: PanelContext, owner: { kind: "account" | "legacy"; email: string; totp: boolean }, h: Health): string {
   const account = owner.kind === "account";
   const u = updateStatus(ctx.env);
   const updates =
@@ -704,33 +641,22 @@ ${versionRow(ctx, u)}
 <div class="h">Updates</div>
 ${updates}
 <p class="cap note">Up ${esc(uptime(h.uptimeMs))}. Your data and settings stay in the data volume across updates. By hand, where your compose file is: <code>${esc(MANUAL_UPDATE)}</code></p>`;
-  // A passkey-only owner has no password to type: the Tessh app is the only way to confirm.
-  const withPassword = !account || owner.password;
   const dialogs = `
 <dialog class="dlg" data-dialog="backup" aria-labelledby="backup-title"><form method="dialog" data-download="/admin/api/backup"${
     account ? ` data-derive data-email="${esc(owner.email)}"` : ""
   } novalidate>
-<h4 id="backup-title">Download a backup</h4><p class="cap">The file holds everyone's account data. ${withPassword ? "Confirm it's you." : "Approve it in the Tessh app."}</p>${
-    withPassword
-      ? `
+<h4 id="backup-title">Download a backup</h4><p class="cap">The file holds everyone's account data. Confirm it's you.</p>
 <div class="fg"><div class="fr"><label for="backup-pw">${account ? "Master password" : "Password"}</label><input id="backup-pw" type="password" required autocomplete="current-password" name="password"></div></div>${
-          owner.totp ? `<div class="otp-box" id="backup-code" data-otp data-name="code" data-label="Authenticator code"></div>` : ""
-        }`
-      : ""
+    owner.totp ? `<div class="otp-box" id="backup-code" data-otp data-name="code" data-label="Authenticator code"></div>` : ""
   }
 <p class="err" role="alert" hidden></p>${account ? appRequestBlock() : ""}
 <div class="acts"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button>${
-    account ? `<button type="button" class="btn ${withPassword ? "ghost" : "primary"} grow" data-app-request="backup">Use the Tessh app</button>` : ""
-  }${withPassword ? `<button type="submit" class="btn primary grow">Download</button>` : ""}</div>
+    account ? `<button type="button" class="btn ghost grow" data-app-request="backup">Use the Tessh app</button>` : ""
+  }<button type="submit" class="btn primary grow">Download</button></div>
 </form></dialog>`;
   return layout(ctx, "maintenance", { title: "Maintenance", sub: "Backups and updates" }, inner, dialogs);
 }
 
-/**
- * The panel's sign-in. `account`: the owner's Tessh account, the key worked out in the browser (login.js), with a
- * note while an older admin login is still there to retire. `legacy`: that older admin login, for a server whose
- * owner hasn't made their Tessh account yet.
- */
 /**
  * Where "Use the Tessh app" shows its request (panel.js fills it): the code to type in the app, the words the app
  * should show, and how it's going.
@@ -747,21 +673,14 @@ function appRequestBlock(): string {
 }
 
 /**
- * `app`: offer "Use the Tessh app" (the owner's Tessh account exists to approve it). `passkey`: the owner has a
- * passkey for this page, so "Sign in with a passkey" leads.
+ * The panel's sign-in. `account`: the owner's Tessh account, the key worked out in the browser (login.js), with a
+ * note while an older admin login is still there to retire. `legacy`: that older admin login, for a server whose
+ * owner hasn't made their Tessh account yet. `app`: offer "Use the Tessh app" (the owner's Tessh account exists to
+ * approve it).
  */
-export function renderLogin(env: Env, mode: "account" | "legacy", retiring = false, app = false, withPassword = true, passkey = false): string {
+export function renderLogin(env: Env, mode: "account" | "legacy", retiring = false, app = false): string {
   const account = mode === "account";
-  const appOnly = account && app && !withPassword;
-  const pk = account && passkey;
-  const passkeyButton = pk
-    ? `<div class="acts"><button type="button" class="btn primary grow" data-passkey-login>Sign in with a passkey</button></div>`
-    : "";
-  const intro = appOnly
-    ? pk
-      ? `<p class="sub">The admin page for ${esc(env.SETTINGS.name)}. Use your passkey for this page, or approve this sign-in in the Tessh app.</p>`
-      : `<p class="sub">The admin page for ${esc(env.SETTINGS.name)}. Your Tessh account signs in with a passkey, so approve this sign-in in the Tessh app.</p>`
-    : account
+  const intro = account
     ? `<p class="sub">The admin page for ${esc(env.SETTINGS.name)}. Use your Tessh account: the same email and master password as in the app.</p>${
         retiring
           ? `<div class="note2"><b>One login now.</b> Sign in with your Tessh account, the one you use in the app. Your old admin password stops working once you have.</div>`
@@ -772,19 +691,16 @@ export function renderLogin(env: Env, mode: "account" | "legacy", retiring = fal
   const body = `<main class="moment"><canvas data-field="moment" aria-hidden="true"></canvas>
 <form class="ocard" data-api="/admin/login" data-then="/admin" data-login${account ? " data-derive" : ""} novalidate>${MARK}
 <h3>Sign in</h3>
-${intro}${
-    appOnly
-      ? `${passkeyButton}<div class="acts"><button type="button" class="btn ${pk ? "ghost" : "primary"} grow" data-app-request="login">Use the Tessh app</button></div>${appRequestBlock()}<p class="err" role="alert" hidden></p>`
-      : `${pk ? `${passkeyButton}<p class="cap center" data-passkey-or>Or use your master password</p>` : ""}<div class="fg">
-<div class="fr"><label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="username" spellcheck="false"${pk ? "" : " autofocus"}></div>
+${intro}
+<div class="fg">
+<div class="fr"><label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="username" spellcheck="false" autofocus></div>
 <div class="fr"><label for="password">${account ? "Master password" : "Password"}</label><input id="password" name="password" type="password" required autocomplete="current-password"></div>
 </div>
 <div class="otp-box" id="code" data-code-row data-otp data-name="code" data-label="Authenticator code" hidden></div>
 <p class="err" role="alert" hidden></p>
-<div class="acts"><button class="btn ${pk ? "ghost" : "primary"} grow" type="submit">Sign in</button></div>
+<div class="acts"><button class="btn primary grow" type="submit">Sign in</button></div>
 ${account ? `<p class="cap center">Your password stays in this browser: it works out the key itself, like the app does.</p>` : ""}${
     app ? `<div class="acts"><button type="button" class="btn ghost grow" data-app-request="login">Use the Tessh app</button></div>${appRequestBlock()}` : ""
-  }`
   }
 </form></main>`;
   return page({ title: `Sign in · ${env.SETTINGS.name}`, body, script: "panel" });

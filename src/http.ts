@@ -12,7 +12,6 @@ export type ErrorCode =
   | "last_sign_in_method"
   | "invalid_code"
   | "invalid_challenge"
-  | "invalid_passkey"
   | "two_step_required"
   | "two_step_enabled"
   | "two_step_not_enabled"
@@ -30,10 +29,7 @@ export type ErrorCode =
   | "too_many_attempts"
   | "invite_invalid"
   | "cannot_remove_owner"
-  | "code_required"
-  | "reauth_required"
-  | "passkey_limit"
-  | "passkeys_unavailable";
+  | "code_required";
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 

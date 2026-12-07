@@ -139,27 +139,11 @@ describe("panel pages", () => {
     expect(html).toContain("Remove");
   });
 
-  it("the Team list shows each person's passkeys and who has no password", async () => {
-    const two = await registerUser("two@x.com");
-    const only = await registerUser("only@x.com");
-    const none = await registerUser("none@x.com");
-    const add = (uid: string, id: string) =>
-      env.DB.prepare("INSERT INTO passkeys (id, user_id, public_key, sign_count, name, wrapped_vault_key, created_at) VALUES (?, ?, 'k', 0, 'P', 'w', ?)")
-        .bind(id, uid, new Date().toISOString())
-        .run();
-    await add(two.userId, "pk-a");
-    await add(two.userId, "pk-b");
-    await add(only.userId, "pk-c");
-    await env.DB.prepare("UPDATE users SET auth_hash = '' WHERE id = ?").bind(only.userId).run();
+  it("the Team list has no passkey counts or chips", async () => {
+    await registerUser("plain@x.com");
     const html = await (await panel("GET", "/admin/team")).text();
-    const row = (email: string) => html.split('<div class="row person').find((r) => r.includes(`<small>${email}</small>`)) ?? "";
-    expect(row("two@x.com")).toContain("2 passkeys");
-    expect(row("two@x.com")).not.toContain("Passkey only");
-    expect(row("only@x.com")).toContain("1 passkey<");
-    expect(row("only@x.com")).toContain("Passkey only");
-    expect(row("none@x.com")).not.toContain("passkey");
-    expect(row("none@x.com")).not.toContain("Passkey only");
-    void none;
+    expect(html).toContain("plain@x.com");
+    expect(html).not.toMatch(/passkey/i);
   });
 
   it("a person without a username has no key page link", async () => {

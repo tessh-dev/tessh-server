@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import { canonicalCode } from "../src/approvals.ts";
 import { CLIENT_IP_HEADER } from "../src/http.ts";
 import { DEFAULT_LIMITS } from "../src/limits.ts";
-import { b64url, boundChallenge, fromB64url } from "../src/webauthn.ts";
 import { SELF, env } from "./harness.ts";
 import { b64, bytes, call, registerUser } from "./helpers.ts";
-import { SoftAuthenticator } from "./webauthn-helpers.ts";
 
+const b64url = (b: Uint8Array) => Buffer.from(b).toString("base64url");
+const fromB64url = (s: string) => new Uint8Array(Buffer.from(s, "base64url"));
 const vectors = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 
 const uniq = () => `${crypto.randomUUID().slice(0, 8)}@approve.test`;
@@ -290,30 +290,12 @@ describe("approve and handover", () => {
     expect(await (await pollReq(s)).json()).toEqual({ status: "pending" });
   });
 
-  it("accepts a passkey assertion as the fresh check", async () => {
-    const email = uniq();
-    const oRes = await call("POST", "/v1/passkeys/register/options", { email });
-    const o = (await oRes.json()) as { challengeId: string; nonce: string };
-    const auth = await SoftAuthenticator.create();
-    const reg = await auth.register(await boundChallenge("https://keys.test", fromB64url(o.nonce)));
-    const r = (await (await call("POST", "/v1/passkeys/register", {
-      challengeId: o.challengeId,
-      credential: { id: b64url(auth.credentialId), clientDataJSON: b64url(reg.clientDataJSON), attestationObject: b64url(reg.attestationObject) },
-      name: "First", wrappedVaultKey: b64(bytes(60, 9)),
-      account: {
-        encryptedSigningKey: b64(bytes(60, 4)), signerPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFrZQ",
-        recoveryAuthKey: b64(bytes(32, 11)), wrappedVaultKeyRecovery: b64(bytes(60, 12)), device: { name: "Mac", platform: "macos" },
-      },
-    })).json()) as { token: string };
-    const s = await startReq(email);
-    const ro = (await (await call("POST", "/v1/passkeys/reauth/options", {}, r.token)).json()) as { challengeId: string; nonce: string };
-    const a = await auth.assert(await boundChallenge("https://keys.test", fromB64url(ro.nonce)), { signCount: 1 });
-    const passkey = {
-      challengeId: ro.challengeId,
-      credential: { id: b64url(auth.credentialId), clientDataJSON: b64url(a.clientDataJSON), authenticatorData: b64url(a.authenticatorData), signature: b64url(a.signature) },
-    };
-    expect((await approveReq(r.token, s.requestId, { passkey })).status).toBe(200);
-    expect(((await (await pollReq(s)).json()) as any).status).toBe("approved");
+  it("takes only the master password as the fresh check", async () => {
+    const { token, s } = await setup();
+    const passkey = { challengeId: "x", credential: { id: "x", clientDataJSON: "x", authenticatorData: "x", signature: "x" } };
+    const res = await approveReq(token, s.requestId, { passkey });
+    expect(res.status).toBe(400);
+    expect(await (await pollReq(s)).json()).toEqual({ status: "pending" });
   });
 });
 

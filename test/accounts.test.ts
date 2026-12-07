@@ -1,6 +1,6 @@
 import { env } from "./harness.ts";
 import { describe, expect, it } from "vitest";
-import { b64, bytes, call, registerBody } from "./helpers.ts";
+import { b64, bytes, call, registerBody, registerUser } from "./helpers.ts";
 import { HttpError, MAX_BODY_BYTES, readJSON } from "../src/http.ts";
 
 const GOOD = b64(bytes(32, 1));
@@ -183,6 +183,18 @@ describe("accounts", () => {
       expect((await call("POST", "/v1/register", registerBody(email, { device }))).status).toBe(201);
       expect((await call("POST", "/v1/login", { email, authKey: GOOD, device })).status).toBe(200);
     }
+  });
+
+  it("the master password can't be removed: it is the only way in", async () => {
+    expect((await call("DELETE", "/v1/account/password", { authKey: GOOD })).status).toBe(401);
+    const { token, userId } = await registerUser("keeps-pw@x.com");
+    const before = await env.DB.prepare("SELECT auth_hash FROM users WHERE id = ?").bind(userId).first<{ auth_hash: string }>();
+    const res = await call("DELETE", "/v1/account/password", { authKey: b64(bytes(32, 1)) }, token);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe("last_sign_in_method");
+    const after = await env.DB.prepare("SELECT auth_hash FROM users WHERE id = ?").bind(userId).first<{ auth_hash: string }>();
+    expect(after!.auth_hash).toBe(before!.auth_hash);
+    expect(after!.auth_hash).not.toBe("");
   });
 
   it("rejects bad register fields", async () => {

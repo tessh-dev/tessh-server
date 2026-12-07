@@ -15,7 +15,6 @@ import type { Env } from "./index.ts";
 import { checkInviteLimit, consumeInviteStatements, countInviteFailure, findUsableInvite, invalidInvite } from "./invites.ts";
 export { resetInviteAttempts } from "./invites.ts";
 import { assertCanSignIn, effectiveLimits } from "./limits.ts";
-import { requireReauth } from "./passkeys.ts";
 import { matchSetupCode } from "./setup-code.ts";
 import { originFor, saveSetting } from "./settings.ts";
 import { issueChallenge, isEnabled, requireSecondFactor, twoStepView } from "./two-step.ts";
@@ -67,12 +66,11 @@ export function parseKdf(v: unknown): typeof KDF {
 const finite = (n: number) => (Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER);
 
 export async function accountView(env: Env, userId: string) {
-  const u = await env.DB.prepare("SELECT email, username, auth_hash, recovery_hash, recovery_created_at, created_at FROM users WHERE id = ?")
+  const u = await env.DB.prepare("SELECT email, username, recovery_hash, recovery_created_at, created_at FROM users WHERE id = ?")
     .bind(userId)
     .first<{
       email: string;
       username: string | null;
-      auth_hash: string;
       recovery_hash: string | null;
       recovery_created_at: string | null;
       created_at: string;
@@ -82,7 +80,6 @@ export async function accountView(env: Env, userId: string) {
     .bind(userId)
     .first<{ bytes: number; items: number }>();
   const page = await env.DB.prepare("SELECT seq FROM keypages WHERE user_id = ?").bind(userId).first<{ seq: number }>();
-  const pk = await env.DB.prepare("SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?").bind(userId).first<{ n: number }>();
   const lim = await effectiveLimits(env, userId);
   return {
     email: u.email,
@@ -92,9 +89,6 @@ export async function accountView(env: Env, userId: string) {
     usage: { bytes: use?.bytes ?? 0, items: use?.items ?? 0 },
     // "No limit" is a number the apps can decode.
     limits: { bytes: finite(lim.bytes), items: finite(lim.items), devices: lim.devices },
-    // A passkey-only account keeps '' as its password hash.
-    hasPassword: u.auth_hash !== "",
-    passkeys: pk?.n ?? 0,
     recovery: u.recovery_hash ? { enabled: true, createdAt: u.recovery_created_at } : { enabled: false, createdAt: null },
     createdAt: u.created_at,
     keyPageSeq: page?.seq ?? 0,
@@ -127,8 +121,7 @@ async function prelogin(req: Request, env: Env): Promise<Response> {
   const body = obj(await readJSON(req), "body");
   const email = normaliseEmail(body.email);
   const u = await env.DB.prepare("SELECT salt, kdf FROM users WHERE email = ?").bind(email).first<{ salt: string; kdf: string }>();
-  // A passkey-only account has no password salt: it answers like an unknown email.
-  if (u && u.salt !== "") return json({ salt: u.salt, kdf: JSON.parse(u.kdf) });
+  if (u) return json({ salt: u.salt, kdf: JSON.parse(u.kdf) });
   return json({ salt: await fakeSalt(env, email), kdf: KDF });
 }
 
@@ -151,7 +144,7 @@ const isCodeFailure = (e: unknown) =>
  * anyone in (a member code given is still checked and used), `invite` needs a valid member code, `closed` takes
  * only an owner code.
  */
-export function assertCanSignUp(env: Env, code: string | null): SignUp {
+function assertCanSignUp(env: Env, code: string | null): SignUp {
   if (code !== null && env.SETUP) {
     const m = matchSetupCode(env, code);
     if (m === "ok") {
@@ -180,7 +173,7 @@ export function assertCanSignUp(env: Env, code: string | null): SignUp {
 const NOT_SET_UP = "This server isn't set up yet. Use the setup link or code from the server's log.";
 const WRONG_SETUP_CODE = "That code isn't right. It's in the server's log, next to the setup link.";
 
-export interface SignUp {
+interface SignUp {
   /** The stored invite code to use up, if one was used. */
   code: string | null;
   owner: boolean;
@@ -190,7 +183,7 @@ export interface SignUp {
 }
 
 /** First setup's defaults (just me, no storage limit, the name and address the app used), each unless the environment fixes it. */
-export function finishSetup(env: Env, req: Request): void {
+function finishSetup(env: Env, req: Request): void {
   const { locked } = env.SETTINGS;
   const origin = originFor(req, env);
   const has = (key: string) => env.DB.prepare("SELECT 1 FROM settings WHERE key = ?").bind(key).execSync().results.length > 0;
@@ -200,58 +193,6 @@ export function finishSetup(env: Env, req: Request): void {
   saveSetting(env, "default_bytes", "-1");
   saveSetting(env, "setup_done", "1");
   saveSetting(env, "welcome_pending", "1");
-}
-
-/**
- * The sign-up rules shared by `/v1/register` and the passkey sign-up: parses the optional invite, applies the
- * per-address wrong-code limit, and decides who may sign up (assertCanSignUp). `failed` counts a wrong code against
- * the address; `undo` puts a claimed setup code back when no account was made.
- */
-export function beginSignUp(req: Request, env: Env, invite: unknown): { signUp: SignUp; failed: (e: unknown) => void; undo: () => void } {
-  if (invite !== undefined && typeof invite !== "string") throw invalid("Invalid invite");
-  const code = typeof invite === "string" && invite !== "" ? invite.trim() : null;
-  const ipKey = limitKey(clientIP(req));
-  const started = Date.now();
-  // Only a supplied code can be a wrong guess; without one the answer says nothing about any code.
-  if (code !== null) checkInviteLimit(ipKey, started);
-  const failed = (e: unknown) => {
-    if (code !== null && isCodeFailure(e)) countInviteFailure(ipKey, started);
-  };
-  const setupBefore = env.SETUP;
-  let signUp: SignUp;
-  try {
-    signUp = assertCanSignUp(env, code);
-  } catch (e) {
-    failed(e);
-    throw e;
-  }
-  // A claimed setup code that made no account still works.
-  const undo = () => {
-    if (signUp.claimed && env.SETUP === null) env.SETUP = setupBefore;
-  };
-  return { signUp, failed, undo };
-}
-
-/** Batch statements that go with the new user's insert: the invite used up, the owner made. */
-export function signUpStatements(env: Env, signUp: SignUp, userId: string, now: string): Statement[] {
-  return [
-    ...(signUp.code ? consumeInviteStatements(env, signUp.code, userId, now) : []),
-    ...(signUp.owner
-      ? [
-          env.DB.prepare("INSERT INTO settings (key, value) VALUES ('owner_user_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(userId),
-          // A new owner: the previous owner's passkeys for the panel stop working.
-          env.DB.prepare("DELETE FROM panel_passkeys WHERE user_id != ?").bind(userId),
-        ]
-      : []),
-    // The owner's Tessh account is the admin login now: an older separate admin login and its browsers end here.
-    ...(signUp.setup ? [env.DB.prepare("DELETE FROM owner"), env.DB.prepare("DELETE FROM owner_sessions")] : []),
-  ];
-}
-
-/** After the account exists: the owner is recorded in memory, and first setup's defaults are saved. */
-export function finishSignUp(env: Env, req: Request, signUp: SignUp, userId: string): void {
-  if (signUp.owner) env.SETTINGS.ownerUserId = userId;
-  if (signUp.setup === "full") finishSetup(env, req);
 }
 
 async function register(req: Request, env: Env): Promise<Response> {
@@ -270,7 +211,15 @@ async function register(req: Request, env: Env): Promise<Response> {
   const signer = b.signerPublicKey;
   const device = parseDevice(b.device);
 
-  const begun = beginSignUp(req, env, b.invite);
+  if (b.invite !== undefined && typeof b.invite !== "string") throw invalid("Invalid invite");
+  const code = typeof b.invite === "string" && b.invite !== "" ? b.invite.trim() : null;
+  const ipKey = limitKey(clientIP(req));
+  const started = Date.now();
+  // Only a supplied code can be a wrong guess; without one the answer says nothing about any code.
+  if (code !== null) checkInviteLimit(ipKey, started);
+  const codeFailed = (e: unknown) => {
+    if (code !== null && isCodeFailure(e)) countInviteFailure(ipKey, started);
+  };
   const userId = crypto.randomUUID();
   const deviceId = crypto.randomUUID();
   const token = newToken();
@@ -289,25 +238,42 @@ async function register(req: Request, env: Env): Promise<Response> {
           userId, email, await sha256Hex(authKey), salt, JSON.stringify(kdf), wrapped, sealedSigning, signer,
           await sha256Hex(recoveryKey), wrappedRecovery, now, now,
         ),
-        ...signUpStatements(env, begun.signUp, userId, now),
+        ...(signUp.code ? consumeInviteStatements(env, signUp.code, userId, now) : []),
+        ...(signUp.owner
+          ? [
+              env.DB.prepare("INSERT INTO settings (key, value) VALUES ('owner_user_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(userId),
+            ]
+          : []),
+        // The owner's Tessh account is the admin login now: an older separate admin login and its browsers end here.
+        ...(signUp.setup ? [env.DB.prepare("DELETE FROM owner"), env.DB.prepare("DELETE FROM owner_sessions")] : []),
         ...sessionStatements(env, userId, deviceId, await sha256Hex(token), device, now),
       ]);
     } catch (e) {
       if (isGuardFailure(e)) {
-        begun.failed(invalidInvite());
+        codeFailed(invalidInvite());
         throw invalidInvite();
       }
       if (String(e).includes("UNIQUE")) throw new HttpError("email_taken", 409, "Email already registered");
       throw e;
     }
   };
+  const setupBefore = env.SETUP;
+  let signUp: SignUp;
+  try {
+    signUp = assertCanSignUp(env, code);
+  } catch (e) {
+    codeFailed(e);
+    throw e;
+  }
   try {
     await createUser();
   } catch (e) {
-    begun.undo();
+    // A claimed setup code that made no account still works.
+    if (signUp.claimed && env.SETUP === null) env.SETUP = setupBefore;
     throw e;
   }
-  finishSignUp(env, req, begun.signUp, userId);
+  if (signUp.owner) env.SETTINGS.ownerUserId = userId;
+  if (signUp.setup === "full") finishSetup(env, req);
   return json({ token, deviceId, account: await accountView(env, userId) }, 201);
 }
 
@@ -446,29 +412,22 @@ async function changePassword(req: Request, env: Env): Promise<Response> {
   const salt = b64Field(b.salt, "salt", 16);
   const kdf = parseKdf(b.kdf);
   const wrapped = b64Field(b.wrappedVaultKey, "wrappedVaultKey");
-  // A passkey-only account is adding its first password: nothing is being replaced, so no session is signed out.
-  const adding = (await env.DB.prepare("SELECT auth_hash FROM users WHERE id = ?").bind(a.userId).first<{ auth_hash: string }>())?.auth_hash === "";
-  await requireReauth(env, req, a.userId, b, "currentAuthKey");
-  const set = env.DB.prepare("UPDATE users SET auth_hash = ?, salt = ?, kdf = ?, wrapped_vault_key = ? WHERE id = ?").bind(
-    await sha256Hex(newKey), salt, JSON.stringify(kdf), wrapped, a.userId,
-  );
-  await env.DB.batch(
-    adding
-      ? [set]
-      : [
-          set,
-          env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(a.userId, a.tokenHash),
-          env.DB.prepare("DELETE FROM devices WHERE user_id = ? AND id != ?").bind(a.userId, a.deviceId),
-          env.DB.prepare("DELETE FROM recovery_tokens WHERE user_id = ?").bind(a.userId),
-          // Sign-ins started with the old password die with it.
-          env.DB.prepare("DELETE FROM login_challenges WHERE user_id = ?").bind(a.userId),
-        ],
-  );
+  await requireAuthKey(env, a.userId, b.currentAuthKey);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET auth_hash = ?, salt = ?, kdf = ?, wrapped_vault_key = ? WHERE id = ?").bind(
+      await sha256Hex(newKey), salt, JSON.stringify(kdf), wrapped, a.userId,
+    ),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(a.userId, a.tokenHash),
+    env.DB.prepare("DELETE FROM devices WHERE user_id = ? AND id != ?").bind(a.userId, a.deviceId),
+    env.DB.prepare("DELETE FROM recovery_tokens WHERE user_id = ?").bind(a.userId),
+    // Sign-ins started with the old password die with it.
+    env.DB.prepare("DELETE FROM login_challenges WHERE user_id = ?").bind(a.userId),
+  ]);
   return new Response(null, { status: 204 });
 }
 
 export function deleteUserStatements(env: Env, userId: string): Statement[] {
-  return ["approval_lookup_failures", "approvals", "recovery_tokens", "login_challenges", "webauthn_challenges", "passkeys", "panel_passkeys", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"]
+  return ["approval_lookup_failures", "approvals", "recovery_tokens", "login_challenges", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"]
     .map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId))
     // The failure tables have no FK (keyed by email), so they must go before the users row does.
     .concat(
@@ -487,7 +446,7 @@ async function deleteAccount(req: Request, env: Env): Promise<Response> {
   if (b.recoveryToken === undefined) {
     // A suspended person may still delete their own data (password and second factor still apply).
     const a = await authenticate(req, env, { allowSuspended: true });
-    await requireReauth(env, req, a.userId, b);
+    await requireAuthKey(env, a.userId, b.authKey);
     await requireSecondFactor(env, a.userId, b);
     await env.DB.batch(deleteUserStatements(env, a.userId));
     return new Response(null, { status: 204 });
@@ -555,6 +514,11 @@ export async function accountRoutes(req: Request, env: Env): Promise<Response | 
   }
   if (m === "PUT" && pathname === "/v1/account/username") return setUsername(req, env);
   if (m === "PUT" && pathname === "/v1/account/password") return changePassword(req, env);
+  if (m === "DELETE" && pathname === "/v1/account/password") {
+    // A self-hosted account always keeps its master password: it is the only way in (no passkeys here).
+    await authenticate(req, env, { allowSuspended: true });
+    throw new HttpError("last_sign_in_method", 409, "Your master password is the only way to sign in to this server, so it can't be removed");
+  }
   if (m === "DELETE" && pathname === "/v1/account") return deleteAccount(req, env);
   if (m === "GET" && pathname === "/v1/devices") return listDevices(req, env);
   const um = /^\/v1\/username\/([^/]+)$/.exec(pathname);

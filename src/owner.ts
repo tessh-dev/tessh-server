@@ -106,7 +106,7 @@ const tooMany = (since: number, now: number) =>
  * unless the attempt turns out to be a failure. The shared cap of 50 only stops addresses that already have a failure
  * in the window, so the owner on a clean address isn't locked out by a small attack; past 200 failures everyone waits.
  */
-export function reserve(key: string, now = Date.now()): () => void {
+function reserve(key: string, now = Date.now()): () => void {
   prune(now);
   const a = attempts.get(key);
   if (a && a.count >= MAX_WRONG) throw tooMany(a.since, now);
@@ -247,24 +247,16 @@ export async function changeOwnerPassword(env: Env, req: Request, keepHash: stri
   ]);
 }
 
-export interface OwnerInfo {
-  kind: "account" | "legacy";
-  email: string;
-  totp: boolean;
-  /** False for a passkey-only Tessh account: nothing in the panel can take a password then. */
-  password: boolean;
-}
-
 /**
  * Who signs in to the panel. `account`: the owner's Tessh account (its email; `totp` is its two-step sign-in).
  * `legacy`: the separate admin login a server set up before had, until the owner makes their Tessh account.
  * Null when there is neither.
  */
-export async function ownerInfo(env: Env): Promise<OwnerInfo | null> {
+export async function ownerInfo(env: Env): Promise<{ kind: "account" | "legacy"; email: string; totp: boolean } | null> {
   const u = await ownerAccount(env);
-  if (u) return { kind: "account", email: u.email, totp: await isEnabled(env, u.id), password: u.auth_hash !== "" };
+  if (u) return { kind: "account", email: u.email, totp: await isEnabled(env, u.id) };
   const o = await loadOwner(env);
-  return o ? { kind: "legacy", email: o.email, totp: o.totp_secret !== null, password: true } : null;
+  return o ? { kind: "legacy", email: o.email, totp: o.totp_secret !== null } : null;
 }
 
 /** The owner's Tessh account, or null before there is one. */
@@ -431,7 +423,7 @@ export function checkWrite(req: Request, origins: string[]): void {
 }
 
 /** Throws unless the request carries a live owner session. Writes also need the panel header and a same-origin Origin. */
-export async function requireOwner(env: Env, req: Request): Promise<{ tokenHash: string; createdAt: string }> {
+export async function requireOwner(env: Env, req: Request): Promise<{ tokenHash: string }> {
   const token = tokenOf(req);
   if (!token) throw unauthorized();
   const tokenHash = sha256hex(token);
@@ -446,7 +438,7 @@ export async function requireOwner(env: Env, req: Request): Promise<{ tokenHash:
   if (now - seen >= TOUCH_MS) {
     await env.DB.prepare("UPDATE owner_sessions SET last_seen_at = ? WHERE token_hash = ?").bind(new Date(now).toISOString(), tokenHash).run();
   }
-  return { tokenHash, createdAt: row.created_at };
+  return { tokenHash };
 }
 
 export interface OwnerSessionInfo {

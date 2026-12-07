@@ -3,14 +3,13 @@
 // server never does crypto on the payload: publicKey, kemPublicKey, approverPublicKey, kemCiphertext and sealedPayload
 // are stored and handed over as they came.
 import { canonicalCode, newCode } from "./approval-code.ts";
-import { accountView, b64Field, invalid, normaliseEmail, obj, parseDevice, sessionStatements } from "./accounts.ts";
+import { accountView, b64Field, invalid, normaliseEmail, obj, parseDevice, requireAuthKey, sessionStatements } from "./accounts.ts";
 import { authenticate, encodeBase64, isGuardFailure, randomBase64Url32, sha256Hex, timingSafeEqualHex } from "./auth.ts";
 import type { Statement } from "./db.ts";
 import { HttpError, clientIP, json, limitKey, readJSON } from "./http.ts";
 import type { Env } from "./index.ts";
 import { assertCanSignIn } from "./limits.ts";
 import { lookupPanelRequest } from "./panel-requests.ts";
-import { requireReauth } from "./passkeys.ts";
 
 export { canonicalCode };
 
@@ -111,7 +110,7 @@ async function start(req: Request, env: Env): Promise<Response> {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   const cutoff = now - START_WINDOW_MS;
-  // No address (outside the HTTP server): only the per-email limit applies, as for the passkey routes.
+  // No address (outside the HTTP server): only the per-email limit applies.
   const ip = limitKey(clientIP(req));
   const emailHash = await sha256Hex("tessh/v1/approval-email:" + email);
   await env.DB.batch([
@@ -302,8 +301,8 @@ async function approve(req: Request, env: Env, id: string): Promise<Response> {
   const r = await pendingFor(env, id, a.userId);
   // A v2 seal needs the request's ML-KEM key: a ciphertext for a v1-only request can't be opened, so refuse it now.
   if (kemCiphertext && !r.kem_public_key) throw invalid("Invalid kemCiphertext");
-  // The fresh check: password auth key or a passkey assertion, as for every password-gated route.
-  await requireReauth(env, req, a.userId, b);
+  // The fresh check: the master password's auth key, as for every password-gated route.
+  await requireAuthKey(env, a.userId, b.authKey);
   // Approval is a sign-in: suspended accounts and full device lists are refused. Two-step is skipped.
   await assertCanSignIn(env, a.userId);
 

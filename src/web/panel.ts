@@ -23,24 +23,12 @@ import {
   ownerInfo,
   requireOwner,
   signIn,
-  type OwnerInfo,
   usesAccount,
   signOut,
   startTotp,
 } from "../owner.ts";
 import { ownerJoinLink } from "../invites.ts";
 import { auditStatement, createPanelRequest, pollPanelRequest, redeemBackupGrant } from "../panel-requests.ts";
-import {
-  FRESH_SIGN_IN_MS,
-  canSignInWithPasskey,
-  listPanelPasskeys,
-  panelLogin,
-  panelLoginOptions,
-  panelRegister,
-  panelRegisterOptions,
-  panelRelyingParty,
-  removePanelPasskey,
-} from "../panel-passkeys.ts";
 import { qrSVG } from "../qr.ts";
 import { ADDRESS_HINT, originFor, saveSetting, type SettingKey } from "../settings.ts";
 import { checkNow, updateStatus } from "../updates.ts";
@@ -107,9 +95,6 @@ export interface Person {
   suspended: boolean;
   createdAt: string;
   devices: Device[];
-  /** Passkeys registered, and whether the account has no password (auth_hash is ''). */
-  passkeys: number;
-  passkeyOnly: boolean;
   usage: { bytes: number; items: number };
   /** bytes: the limit in force, -1 for no limit. custom: their own limit rather than the server default. */
   limit: { bytes: number; custom: boolean };
@@ -122,8 +107,6 @@ interface PersonRow {
   created_at: string;
   suspended_at: string | null;
   bytes_limit: number | null;
-  passkeys: number;
-  no_password: number;
   bytes: number;
   items: number;
   lim_bytes: number;
@@ -134,7 +117,6 @@ async function people(env: Env, host: string, onlyId?: string): Promise<Person[]
   const rows = (
     await env.DB.prepare(
       `SELECT u.id, u.email, u.username, u.created_at, u.suspended_at, u.bytes_limit,
-         (SELECT COUNT(*) FROM passkeys WHERE user_id = u.id) AS passkeys, (u.auth_hash = '') AS no_password,
          (SELECT COALESCE(SUM(size), 0) FROM items WHERE user_id = u.id) AS bytes,
          (SELECT COUNT(*) FROM items WHERE user_id = u.id AND deleted = 0) AS items,
          ${LIMIT_SQL.bytes} AS lim_bytes
@@ -168,8 +150,6 @@ async function people(env: Env, host: string, onlyId?: string): Promise<Person[]
       suspended: r.suspended_at !== null,
       createdAt: r.created_at,
       devices: byUser.get(r.id) ?? [],
-      passkeys: r.passkeys,
-      passkeyOnly: r.no_password === 1,
       usage: { bytes: r.bytes, items: r.items },
       limit: { bytes: r.lim_bytes >= Number.MAX_SAFE_INTEGER ? NO_LIMIT : r.lim_bytes, custom: r.bytes_limit !== null },
     }),
@@ -272,12 +252,6 @@ function auditText(action: string, d: Record<string, unknown>): { text: string; 
       return { text: "You downloaded a backup, approved in the Tessh app", icon: "gear" };
     case "panel_app_login":
       return { text: "You signed in to the panel with the Tessh app", icon: "lock" };
-    case "panel_passkey_login":
-      return { text: "You signed in to the panel with a passkey", icon: "lock" };
-    case "panel_passkey_add":
-      return { text: `You added a passkey for this page (${s("name") || "a browser"})`, icon: "lock" };
-    case "panel_passkey_remove":
-      return { text: `You removed a passkey for this page (${s("name") || "a browser"})`, icon: "lock" };
     case "sessions_end_others":
       return { text: "You signed out your other sessions", icon: "lock" };
   }
@@ -517,12 +491,11 @@ async function saveSettings(env: Env, actor: string, b: Record<string, unknown>)
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 async function api(req: Request, env: Env, path: string, url: URL): Promise<Response> {
-  const { tokenHash, createdAt } = await requireOwner(env, req);
+  const { tokenHash } = await requireOwner(env, req);
   const host = new URL(originFor(req, env)).host;
   const m = req.method;
   if (m === "GET" || m === "HEAD") {
     if (path === "overview") return json(await overview(env, host));
-    if (path === "panel-passkeys") return json({ available: panelRelyingParty(req, env) !== null, passkeys: await listPanelPasskeys(env, req) });
     if (path === "team") return json({ people: await people(env, host) });
     if (path === "activity") return json({ events: await activity(env, await activityUser(env, url)) });
     throw notFound();
@@ -542,9 +515,6 @@ async function api(req: Request, env: Env, path: string, url: URL): Promise<Resp
     throw notFound();
   }
   if (path === "invites" && m === "POST") return newInvite(req, env, actor, b);
-  if (path === "panel-passkeys/register/options" && m === "POST") return panelRegisterOptions(env, req, createdAt, b);
-  if (path === "panel-passkeys/register" && m === "POST") return panelRegister(env, req, actor, b);
-  if ((r = /^panel-passkeys\/([^/]+)$/.exec(path)) && m === "DELETE") return removePanelPasskey(env, actor, r[1]);
   if ((r = /^invites\/([^/]+)$/.exec(path)) && m === "DELETE") {
     if (!CODE_RE.test(r[1])) throw notFound("Invite not found");
     return removeInvite(env, actor, r[1]);
@@ -636,10 +606,10 @@ function health(env: Env, origin: string): Health {
 }
 
 async function pages(req: Request, env: Env, path: string, url: URL): Promise<string> {
-  const { tokenHash, createdAt } = await requireOwner(env, req);
+  const { tokenHash } = await requireOwner(env, req);
   const origin = originFor(req, env);
   const host = new URL(origin).host;
-  const owner: OwnerInfo = (await ownerInfo(env)) ?? { kind: "account", email: "", totp: false, password: true };
+  const owner = (await ownerInfo(env)) ?? { kind: "account" as const, email: "", totp: false };
   const ctx: PanelContext = { env, origin, host, counts: await sidebarCounts(env), now: Date.now(), ownerEmail: owner.email };
   if (path === "") {
     const list = await people(env, host);
@@ -673,12 +643,7 @@ async function pages(req: Request, env: Env, path: string, url: URL): Promise<st
     const sessions = (await listOwnerSessions(env, tokenHash)).filter(
       (s) => now - Date.parse(s.last_seen_at) < SESSION_IDLE_MS && now - Date.parse(s.created_at) < SESSION_MAX_MS,
     );
-    // Panel passkeys need the owner's Tessh account and an address WebAuthn accepts; otherwise the section is hidden.
-    const passkeys =
-      owner.kind === "account" && panelRelyingParty(req, env)
-        ? { list: await listPanelPasskeys(env, req), fresh: now - Date.parse(createdAt) < FRESH_SIGN_IN_MS }
-        : null;
-    return renderSettings(ctx, owner, sessions, passkeys);
+    return renderSettings(ctx, owner, sessions);
   }
   if (path === "maintenance") return renderMaintenance(ctx, owner, health(env, origin));
   throw notFound();
@@ -701,21 +666,8 @@ async function login(req: Request, env: Env): Promise<Response> {
   const account = await usesAccount(env);
   const legacyLeft = !!(await env.DB.prepare("SELECT 1 FROM owner WHERE id = 1").first());
   // The Tessh app can approve once the owner's account exists.
-  const info = account ? await ownerInfo(env) : null;
-  const app = info?.kind === "account";
-  const passkey = app && (await canSignInWithPasskey(env, req));
-  return html(req, renderLogin(env, account ? "account" : "legacy", account && legacyLeft, app, !app || info.password, passkey));
-}
-
-/**
- * "Sign in with a passkey" (panel-passkeys.ts): `/admin/passkey/options` gives a challenge, `/admin/passkey` checks the
- * passkey and signs in. Same-origin panel writes; no session needed.
- */
-async function passkeyLogin(req: Request, env: Env, path: string): Promise<Response> {
-  if (req.method !== "POST") throw new HttpError("invalid_request", 405, "Method not allowed", undefined, { allow: "POST" });
-  checkWrite(req, [new URL(originFor(req, env)).origin]);
-  const b = await body(req);
-  return path === "passkey/options" ? panelLoginOptions(env, req) : panelLogin(env, req, b);
+  const app = account && (await ownerInfo(env))?.kind === "account";
+  return html(req, renderLogin(env, account ? "account" : "legacy", account && legacyLeft, app));
 }
 
 /**
@@ -745,12 +697,10 @@ export async function panelRoutes(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, "").slice("/admin".length).replace(/^\//, "");
   const isAppRequest = path === "app-request" || path === "app-request/poll";
-  const isPasskey = path === "passkey" || path === "passkey/options";
-  const isApi = path === "api" || path.startsWith("api/") || isAppRequest || isPasskey;
+  const isApi = path === "api" || path.startsWith("api/") || isAppRequest;
   try {
     if (path === "login") return secure(await login(req, env));
     if (isAppRequest) return secure(await appRequest(req, env, path));
-    if (isPasskey) return secure(await passkeyLogin(req, env, path));
     if (isApi) return secure(await api(req, env, path.slice(4), url));
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError("invalid_request", 405, "Method not allowed", undefined, { allow: "GET, HEAD" });
     return secure(html(req, await pages(req, env, path, url)));

@@ -1,10 +1,10 @@
 // The owner panel's "Use the Tessh app": the panel makes a request with a code and four check words, the owner's app
-// looks the code up (the usual approval lookup), approves with a fresh password or passkey check, and the panel's poll
+// looks the code up (the usual approval lookup), approves with a fresh password check, and the panel's poll
 // then signs the browser in or hands it a one-use backup grant.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetIpLimits } from "../src/ip-limit.ts";
 import { resetOwnerAttempts } from "../src/owner.ts";
 import { LOGIN_PENDING_MAX, PER_ADDRESS } from "../src/panel-requests.ts";
-import { resetPasskeyLimits } from "../src/passkeys.ts";
 import { WORDS } from "../src/words.ts";
 import { SELF, env } from "./harness.ts";
 import { b64, bytes, registerUser } from "./helpers.ts";
@@ -67,7 +67,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   resetOwnerAttempts();
-  resetPasskeyLimits();
+  resetIpLimits();
   await env.DB.prepare("DELETE FROM approval_lookup_failures").run();
 });
 afterEach(() => vi.useRealTimers());
@@ -342,38 +342,14 @@ describe("panel views", () => {
     expect(maintenance).toContain('id="backup-pw"');
   });
 
-  it("the sign-in page leads with the Tessh app for a passkey-only owner, and is unchanged for a password owner", async () => {
-    const withPw = await (await panel("GET", "/admin/login")).text();
-    expect(withPw).toContain('id="password"');
-    expect(withPw).toContain('class="btn ghost grow" data-app-request="login"');
-    const was = await env.DB.prepare("SELECT auth_hash FROM users WHERE id = ?").bind(owner.userId).first<{ auth_hash: string }>();
-    await env.DB.prepare("UPDATE users SET auth_hash = '' WHERE id = ?").bind(owner.userId).run();
-    try {
-      const login = await (await panel("GET", "/admin/login")).text();
-      expect(login).toContain('class="btn primary grow" data-app-request="login"');
-      expect(login).not.toContain('id="password"');
-      expect(login).not.toContain("master password");
-    } finally {
-      await env.DB.prepare("UPDATE users SET auth_hash = ? WHERE id = ?").bind(was!.auth_hash, owner.userId).run();
-    }
-  });
-
-  it("a passkey-only owner gets no password actions, and is told the Tessh app manages them", async () => {
+  it("the sign-in page keeps the password form beside the Tessh app, and the panel has no passkey sign-in", async () => {
+    const login = await (await panel("GET", "/admin/login")).text();
+    expect(login).toContain('id="password"');
+    expect(login).toContain('class="btn ghost grow" data-app-request="login"');
+    expect(login).not.toMatch(/passkey/i);
     const cookie = await ownerCookie();
-    const was = await env.DB.prepare("SELECT auth_hash FROM users WHERE id = ?").bind(owner.userId).first<{ auth_hash: string }>();
-    await env.DB.prepare("UPDATE users SET auth_hash = '' WHERE id = ?").bind(owner.userId).run();
-    try {
-      const settings = await (await panel("GET", "/admin/settings", undefined, { cookie })).text();
-      expect(settings).not.toContain('data-open="password"');
-      expect(settings).not.toContain('data-open="totp-off"');
-      expect(settings).not.toContain("/admin/api/owner/password");
-      expect(settings).not.toContain("/admin/api/owner/totp/disable");
-      expect(settings).toContain("managed in the Tessh app (Account settings)");
-      const maintenance = await (await panel("GET", "/admin/maintenance", undefined, { cookie })).text();
-      expect(maintenance).not.toContain('id="backup-pw"');
-      expect(maintenance).toContain('data-app-request="backup"');
-    } finally {
-      await env.DB.prepare("UPDATE users SET auth_hash = ? WHERE id = ?").bind(was!.auth_hash, owner.userId).run();
-    }
+    const settings = await (await panel("GET", "/admin/settings", undefined, { cookie })).text();
+    expect(settings).not.toMatch(/passkey/i);
+    for (const path of ["/admin/passkey/options", "/admin/passkey"]) expect((await panel("POST", path, {})).status).toBe(405);
   });
 });
