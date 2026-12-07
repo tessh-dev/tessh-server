@@ -258,9 +258,11 @@
   }
 
   // Sign-in: a second step for the authenticator code when the server asks for it.
+  // A passkey-only owner's page has no password form (only the app and passkey buttons), so no code row either.
   const login = $('form[data-login]');
-  if (login) {
-    const codeRow = $('[data-code-row]', login);
+  const loginCodeRow = login && $('[data-code-row]', login);
+  if (login && loginCodeRow) {
+    const codeRow = loginCodeRow;
     const field = codeField(
       codeRow,
       async (code) => call('POST', login.dataset.api, Object.assign(await formBody(login), { code })),
