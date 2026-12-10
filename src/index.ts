@@ -75,6 +75,8 @@ export function serverInfo(req: Request, env: Env) {
     instance: env.INSTANCE_ID,
     /** Device approval (`/v1/approvals*`), and the owner panel's app requests through it. */
     approvals: true,
+    /** The sharing key routes (`/v1/account/sharing-key`), so apps never probe a server that lacks them. */
+    sharingKey: true,
   };
 }
 

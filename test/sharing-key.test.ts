@@ -41,6 +41,7 @@ function sshLine(raw: Uint8Array): string {
 }
 
 const SIGNER = sshLine(unhex(V.inputs.signerPublicKeyHex));
+// A published test vector (spec vectors), not a real key.
 const SEED = unhex(V.inputs.signingSeedHex);
 
 async function signWith(seed: Uint8Array, record: string): Promise<string> {
@@ -365,7 +366,7 @@ describe("on this server", () => {
     }
   });
 
-  it("the key survives a backup export and restore", async () => {
+  it("a backup copy of the database contains the stored sharing key", async () => {
     const { token, userId } = await account();
     expect((await put(hybrid, token)).status).toBe(200);
     const dir = mkdtempSync(join(tmpdir(), "tessh-sharing-"));
