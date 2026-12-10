@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SHARED_LIMITS } from "../src/limits.ts";
-import { Database } from "../src/db.ts";
+import { Database, type Statement } from "../src/db.ts";
+import { pullShared, readVaultRows } from "../src/shared-vaults.ts";
 import { migrate } from "../src/migrate.ts";
 import { type SettingKey, saveSetting } from "../src/settings.ts";
 import { MIGRATIONS, env } from "./harness.ts";
@@ -593,6 +594,123 @@ describe("shared vaults: delete", () => {
     const ap = await (await pullRaw(a.token, "?vaults=")).text();
     expect(ap).not.toContain(a.userId);
     expect(ap).toContain("U0VDUkVU");
+  });
+});
+
+/** An env whose DB counts every statement prepared (each `.first`/`.all`/`.run` runs one; a batch is one transaction). */
+function countingEnv() {
+  const counter = { statements: 0, calls: 0 };
+  const DB = {
+    prepare: (sql: string) => {
+      counter.statements++;
+      counter.calls++;
+      return env.DB.prepare(sql);
+    },
+    batch: (s: Statement[]) => env.DB.batch(s),
+  };
+  return { counter, env: { ...env, DB } as any };
+}
+
+describe("shared vaults: follow-ups", () => {
+  it("readVaultRows_nonMember_getsNoRows_evenWhenAskedDirectly", async () => {
+    const a = await registerUser("sv-f1a@x.com");
+    const b = await registerUser("sv-f1b@x.com");
+    const v = await makeVault(a.token);
+    await push(a.token, { items: [], shared: [{ vault: v, keyVersion: 1, items: [item(), item()] }] });
+    expect((await readVaultRows(env as any, a.userId, v, 0, 2, 500)).length).toBe(2);
+    expect(await readVaultRows(env as any, b.userId, v, 0, 2, 500)).toEqual([]);
+    // The member row goes between the membership read and the row read: still nothing.
+    await env.DB.prepare("DELETE FROM shared_members WHERE vault_id = ? AND user_id = ?").bind(v, a.userId).run();
+    expect(await readVaultRows(env as any, a.userId, v, 0, 2, 500)).toEqual([]);
+  });
+
+  it("pull_costs_oneStatementForAVaultWithNothingToPull", async () => {
+    const { token, userId } = await registerUser("sv-f2@x.com");
+    const v = await makeVault(token);
+    await push(token, { items: [], shared: [{ vault: v, keyVersion: 1, items: [item(), item()] }] });
+    const c1 = countingEnv();
+    const r1 = await pullShared(c1.env, userId, [{ id: v, cursor: 2, membersVersion: 1 }]);
+    expect(c1.counter.statements).toBe(1);
+    expect(r1.vaults[0]).toMatchObject({ items: [], cursor: 2, hasMore: false });
+    const c2 = countingEnv();
+    const r2 = await pullShared(c2.env, userId, [{ id: v, cursor: 0, membersVersion: 1 }]);
+    expect(c2.counter.statements).toBe(2);
+    expect(r2.vaults[0]).toMatchObject({ cursor: 2, hasMore: false });
+  });
+
+  it("pull_paging_noProbeOnceBudgetIsUsed", async () => {
+    const { token, userId } = await registerUser("sv-f3@x.com");
+    const v1 = await makeVault(token, "10000000-0000-4000-8000-000000000001");
+    const v2 = await makeVault(token, "10000000-0000-4000-8000-000000000002");
+    const v3 = await makeVault(token, "10000000-0000-4000-8000-000000000003");
+    await seedRows(v1, 400);
+    await seedRows(v2, 400);
+    await seedRows(v3, 1);
+    const c = countingEnv();
+    const r = await pullShared(c.env, userId, []);
+    // Membership + v1 + v2; v3 is reported from its cursor without a query.
+    expect(c.counter.statements).toBe(3);
+    expect(r.vaults.map((x) => [x.items.length, x.cursor, x.hasMore])).toEqual([[400, 400, false], [100, 100, true], [0, 0, true]]);
+    const r2 = await pullShared(env as any, userId, [
+      { id: v1, cursor: 400, membersVersion: 1 }, { id: v2, cursor: 100, membersVersion: 1 }, { id: v3, cursor: 0, membersVersion: 1 },
+    ]);
+    expect(r2.vaults.map((x) => [x.items.length, x.cursor, x.hasMore])).toEqual([[0, 400, false], [300, 400, false], [1, 1, false]]);
+  });
+
+  it("lowestKeyVersion_subqueryUsesThePartialIndex", async () => {
+    const plan = await env.DB.prepare(
+      "EXPLAIN QUERY PLAN SELECT MIN(key_version) FROM shared_items WHERE vault_id = ? AND blob IS NOT NULL",
+    ).bind(uuid()).all<{ detail: string }>();
+    expect(plan.results.map((r) => r.detail).join(" | ")).toContain("shared_items_kv");
+  });
+
+  it("pull_repeatedVaultsParam_is400", async () => {
+    const { token } = await registerUser("sv-f4@x.com");
+    const res = await pullRaw(token, `?vaults=${uuid()}:0:1&vaults=${uuid()}:0:1`);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as Json).error).toBe("invalid_request");
+    expect((await pullRaw(token, "?vaults=&vaults=")).status).toBe(400);
+  });
+
+  it("push_exactByteBoundary", async () => {
+    const { token } = await registerUser("sv-f5@x.com");
+    const v = await makeVault(token);
+    await env.DB.prepare(
+      "INSERT INTO shared_items (vault_id, id, version, deleted, blob, size, key_version) VALUES (?, ?, 1, 0, 'x', ?, 1)",
+    ).bind(v, uuid(), SHARED_LIMITS.vaultBytes - 100).run();
+    await env.DB.prepare("UPDATE shared_vaults SET cursor = 1 WHERE id = ?").bind(v).run();
+    const id = uuid();
+    const ok = await pushJ(token, { items: [], shared: [{ vault: v, keyVersion: 1, items: [{ id, deleted: false, blob: "A".repeat(100) }] }] });
+    expect(ok.shared).toEqual([{ vault: v, versions: { [id]: 2 }, cursor: 2 }]);
+    expect((await env.DB.prepare("SELECT bytes FROM shared_vaults WHERE id = ?").bind(v).first<any>()).bytes).toBe(SHARED_LIMITS.vaultBytes);
+    const over = await pushJ(token, { items: [], shared: [{ vault: v, keyVersion: 1, items: [{ id, deleted: false, blob: "A".repeat(101) }] }] });
+    expect(over.shared).toEqual([{ vault: v, error: "quota_exceeded" }]);
+  });
+
+  it("push_exactItemBoundary", async () => {
+    const { token } = await registerUser("sv-f6@x.com");
+    const v = await makeVault(token);
+    await seedRows(v, SHARED_LIMITS.vaultItems - 1);
+    const ok = await pushJ(token, { items: [], shared: [{ vault: v, keyVersion: 1, items: [{ id: uuid(), deleted: true, blob: null }] }] });
+    expect(ok.shared[0].cursor).toBe(SHARED_LIMITS.vaultItems);
+    expect((await env.DB.prepare("SELECT item_count FROM shared_vaults WHERE id = ?").bind(v).first<any>()).item_count).toBe(SHARED_LIMITS.vaultItems);
+    const over = await pushJ(token, { items: [], shared: [{ vault: v, keyVersion: 1, items: [{ id: uuid(), deleted: true, blob: null }] }] });
+    expect(over.shared).toEqual([{ vault: v, error: "quota_exceeded" }]);
+  });
+
+  it("create_parallelSameId_oneAccount_201and200_twoAccounts_201and409", async () => {
+    const a = await registerUser("sv-f7a@x.com");
+    const b = await registerUser("sv-f7b@x.com");
+    const id = uuid();
+    const same = await Promise.all([create(a.token, id), create(a.token, id)]);
+    expect(same.map((r) => r.status).sort()).toEqual([200, 201]);
+    const [x, y] = await Promise.all(same.map((r) => r.json()));
+    expect(x).toEqual(y);
+    const id2 = uuid();
+    const two = await Promise.all([create(a.token, id2), create(b.token, id2)]);
+    expect(two.map((r) => r.status).sort()).toEqual([201, 409]);
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM shared_members WHERE vault_id = ?").bind(id2).first<{ n: number }>();
+    expect(n!.n).toBe(1);
   });
 });
 

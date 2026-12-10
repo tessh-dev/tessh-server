@@ -56,3 +56,5 @@ CREATE TABLE shared_items (
   PRIMARY KEY (vault_id, id)
 );
 CREATE INDEX shared_items_version ON shared_items (vault_id, version);
+-- lowestKeyVersion in the sync answer: MIN(key_version) over rows with a blob, read from this index, not a vault scan.
+CREATE INDEX shared_items_kv ON shared_items (vault_id, key_version) WHERE blob IS NOT NULL;

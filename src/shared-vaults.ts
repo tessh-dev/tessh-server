@@ -57,37 +57,52 @@ export function parseVaultsParam(raw: string): { id: string; cursor: number; mem
   });
 }
 
+type RowOut = SharedVaultAnswer["items"][number];
+
+/**
+ * Rows of one vault with `since < version <= upTo`, at most `limit`, scoped by membership in SQL: a caller who is not a
+ * member gets no rows whatever the JS side believes.
+ */
+export async function readVaultRows(env: Env, userId: string, vaultId: string, since: number, upTo: number, limit: number): Promise<RowOut[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT id, version, deleted, blob, key_version FROM shared_items
+     WHERE vault_id = ?1 AND version > ?2 AND version <= ?3
+       AND EXISTS (SELECT 1 FROM shared_members WHERE vault_id = ?1 AND user_id = ?4)
+     ORDER BY version LIMIT ?5`,
+  )
+    .bind(vaultId, since, upTo, userId, limit)
+    .all<{ id: string; version: number; deleted: number; blob: string | null; key_version: number | null }>();
+  return results.map((r) => ({ id: r.id, version: r.version, deleted: r.deleted === 1, blob: r.blob, keyVersion: r.key_version }));
+}
+
 /**
  * Every vault the caller is a member of (ascending by id), listed or not; an unlisted one is read from cursor 0.
  * At most PAGE shared rows in all, filled in vault order. `gone`: listed ids the caller is not a member of.
+ * One membership query (with each vault's cursor), then one row query only for a vault with something past its
+ * cursor while row budget is left. Rows are read up to the cursor seen in the membership query, so `hasMore` is
+ * simply `cursor > last returned`.
  */
 export async function pullShared(
   env: Env,
   userId: string,
   asked: ReturnType<typeof parseVaultsParam>,
 ): Promise<{ vaults: SharedVaultAnswer[]; gone: string[] }> {
+  // `lowest` uses the partial index shared_items_kv (vault_id, key_version) WHERE blob IS NOT NULL.
   const { results: mine } = await env.DB.prepare(
-    `SELECT v.id, m.id AS member_id, m.role, v.key_version, v.rekey_needed, v.members_version,
+    `SELECT v.id, m.id AS member_id, m.role, v.cursor, v.key_version, v.rekey_needed, v.members_version,
             (SELECT MIN(key_version) FROM shared_items WHERE vault_id = v.id AND blob IS NOT NULL) AS lowest
      FROM shared_members m JOIN shared_vaults v ON v.id = m.vault_id WHERE m.user_id = ? ORDER BY v.id`,
   )
     .bind(userId)
-    .all<{ id: string; member_id: string; role: string; key_version: number; rekey_needed: number; members_version: number; lowest: number | null }>();
+    .all<{ id: string; member_id: string; role: string; cursor: number; key_version: number; rekey_needed: number; members_version: number; lowest: number | null }>();
   const since = new Map(asked.map((x) => [x.id, x.cursor]));
   let budget = PAGE;
   const vaults: SharedVaultAnswer[] = [];
   for (const v of mine) {
     const from = since.get(v.id) ?? 0;
-    // LIMIT budget + 1: one extra row says whether there is more, also when no budget is left (LIMIT 1).
-    const { results } = await env.DB.prepare(
-      "SELECT id, version, deleted, blob, key_version FROM shared_items WHERE vault_id = ? AND version > ? ORDER BY version LIMIT ?",
-    )
-      .bind(v.id, from, budget + 1)
-      .all<{ id: string; version: number; deleted: number; blob: string | null; key_version: number | null }>();
-    const items = results.slice(0, budget).map((r) => ({
-      id: r.id, version: r.version, deleted: r.deleted === 1, blob: r.blob, keyVersion: r.key_version,
-    }));
+    const items = budget > 0 && v.cursor > from ? await readVaultRows(env, userId, v.id, from, v.cursor, budget) : [];
     budget -= items.length;
+    const cursor = items.length ? items[items.length - 1].version : from;
     vaults.push({
       id: v.id,
       memberId: v.member_id,
@@ -97,8 +112,8 @@ export async function pullShared(
       rekeyNeeded: v.rekey_needed === 1,
       membersVersion: v.members_version,
       items,
-      cursor: items.length ? items[items.length - 1].version : from,
-      hasMore: results.length > items.length,
+      cursor,
+      hasMore: v.cursor > cursor,
     });
   }
   const member = new Set(mine.map((v) => v.id));

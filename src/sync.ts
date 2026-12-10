@@ -49,7 +49,9 @@ async function pull(req: Request, env: Env): Promise<Response> {
   const since = Number(raw);
   const params = new URL(req.url).searchParams;
   // Only a request that names `vaults` (even empty) is answered about shared vaults; without it the answer is today's.
-  const asked = params.has("vaults") ? parseVaultsParam(params.get("vaults") ?? "") : null;
+  const named = params.getAll("vaults");
+  if (named.length > 1) throw invalid("vaults must be given once");
+  const asked = named.length === 1 ? parseVaultsParam(named[0]) : null;
   const { results } = await env.DB.prepare(
     "SELECT id, version, deleted, blob FROM items WHERE user_id = ? AND version > ? ORDER BY version LIMIT ?",
   )
