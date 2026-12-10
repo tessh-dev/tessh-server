@@ -1,4 +1,5 @@
 {
+ "_comment": "Published test vectors copied from the Tessh sync spec (shared-vaults sharingKey section). signingSeedHex is a public test seed that anyone can read; it is not a real account key and must never sign anything outside these tests.",
  "inputs": {
   "signerPublicKeyHex": "73c17c01469162735d74b8d8562ee8d32cef620ac1bbf5b275046e140c36a072",
   "signingSeedHex": "adb11601df006faf1a16d6369ed1b7be898c0257b433d27f4faf750b5de84af9"

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import vectorFile from "./fixtures/sharing-key.json" with { type: "json" };
 import { backupBytes } from "../src/backup.ts";
 import { deleteUserStatements } from "../src/accounts.ts";
@@ -107,8 +107,14 @@ describe("sharingKeyFields", () => {
     expect(sharingKeyFields({ encrypted_sharing_key: null, sharing_public_key: null, sharing_key_sig: null })).toEqual({
       encryptedSharingKey: null, sharingPublicKey: null, sharingKeySig: null,
     });
+    expect(sharingKeyFields({ encrypted_sharing_key: "a", sharing_public_key: V.recordP256Only, sharing_key_sig: "c" })).toEqual({
+      encryptedSharingKey: "a", sharingPublicKey: V.recordP256Only, sharingKeySig: "c",
+    });
+  });
+
+  it("all null when the stored record no longer parses", () => {
     expect(sharingKeyFields({ encrypted_sharing_key: "a", sharing_public_key: "b", sharing_key_sig: "c" })).toEqual({
-      encryptedSharingKey: "a", sharingPublicKey: "b", sharingKeySig: "c",
+      encryptedSharingKey: null, sharingPublicKey: null, sharingKeySig: null,
     });
   });
 });
@@ -300,12 +306,46 @@ describe("GET and PUT /v1/account/sharing-key", () => {
     expect((await get(token)).status).toBe(404);
   });
 
-  it("a corrupt stored record throws without key material, not as none", async () => {
+  it("a corrupt stored record reads as none, logs one line without it, and a PUT replaces it", async () => {
+    const email = uniq();
+    const u = await registerUser(email);
+    await env.DB.prepare("UPDATE users SET signer_public_key = ? WHERE id = ?").bind(SIGNER, u.userId).run();
+    await env.DB.prepare(
+      "UPDATE users SET encrypted_sharing_key = 'stored-sealed', sharing_public_key = 'stored-garbage', sharing_key_sig = 'stored-sig' WHERE id = ?",
+    ).bind(u.userId).run();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const acct = await call("GET", "/v1/account", undefined, u.token);
+      expect(acct.status).toBe(200);
+      expect(((await acct.json()) as any).sharingKey).toBe("none");
+      const login = await call("POST", "/v1/login", { email, authKey: b64(bytes(32, 1)), device: { name: "Test Mac", platform: "macos" } });
+      expect(login.status).toBe(200);
+      expect(await login.json()).toMatchObject({ encryptedSharingKey: null, sharingPublicKey: null, sharingKeySig: null });
+      expect((await get(u.token)).status).toBe(404);
+      expect(warn).toHaveBeenCalled();
+      for (const args of warn.mock.calls) expect(args.join(" ")).not.toMatch(/stored-/);
+    } finally {
+      warn.mockRestore();
+    }
+    // A client publishes again: the unparseable record is replaced, then the usual first-write-wins rules hold.
+    expect((await put(p256Only, u.token)).status).toBe(200);
+    expect(await (await get(u.token)).json()).toEqual(p256Only);
+    expect((await put(await signedFresh(), u.token)).status).toBe(409);
+  });
+
+  it("two different PUTs over a corrupt stored record: exactly one lands", async () => {
     const { token, userId } = await account();
     await env.DB.prepare("UPDATE users SET sharing_public_key = 'garbage' WHERE id = ?").bind(userId).run();
-    // The handler rethrows it (a 500 in production).
-    const err = await call("GET", "/v1/account", undefined, token).then(() => null, (e: Error) => e);
-    expect(err?.message).toBe("Corrupt stored sharing key record");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const other = await signedFresh();
+      const statuses = (await Promise.all([put(p256Only, token), put(other, token)])).map((r) => r.status).sort();
+      expect(statuses).toEqual([200, 409]);
+      const row = await env.DB.prepare("SELECT sharing_public_key FROM users WHERE id = ?").bind(userId).first<any>();
+      expect([V.recordP256Only, other.sharingPublicKey]).toContain(row.sharing_public_key);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("another account's token never reads or writes this account's key", async () => {

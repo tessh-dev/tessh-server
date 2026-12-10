@@ -2,6 +2,7 @@ import type { Value } from "../src/db.ts";
 import { env } from "./harness.ts";
 import { describe, expect, it } from "vitest";
 import { KDF, b64, bytes, call, registerUser } from "./helpers.ts";
+import sharingVectors from "./fixtures/sharing-key.json" with { type: "json" };
 
 const CODE = b64(bytes(32, 11)); // registerBody's recoveryAuthKey
 const WRAPPED_RECOVERY = b64(bytes(60, 12));
@@ -27,9 +28,10 @@ const tokenOf = async (email: string) => ((await (await start(email)).json()) as
 describe("recovery", () => {
   it("recover start returns the stored sharing key", async () => {
     const u = await registerUser("rsk@x.com");
-    await env.DB.prepare("UPDATE users SET encrypted_sharing_key = 'sealed-x', sharing_public_key = 'rec', sharing_key_sig = 'sig' WHERE id = ?").bind(u.userId).run();
+    const rec = sharingVectors.recordP256Only;
+    await env.DB.prepare("UPDATE users SET encrypted_sharing_key = 'sealed-x', sharing_public_key = ?, sharing_key_sig = 'sig' WHERE id = ?").bind(rec, u.userId).run();
     const r = (await (await start("rsk@x.com")).json()) as any;
-    expect(r).toMatchObject({ encryptedSharingKey: "sealed-x", sharingPublicKey: "rec", sharingKeySig: "sig" });
+    expect(r).toMatchObject({ encryptedSharingKey: "sealed-x", sharingPublicKey: rec, sharingKeySig: "sig" });
   });
 
   it("recover start: right code returns token and wrapped key; wrong code and unknown email look identical", async () => {

@@ -17,7 +17,9 @@ export interface SharingColumns {
   sharing_key_sig: string | null;
 }
 
+/** The sign-in fields: the stored three, or all null when there is no key or the stored record no longer parses. */
 export function sharingKeyFields(u: SharingColumns) {
+  if (!storedRecord(u.sharing_public_key)) return { encryptedSharingKey: null, sharingPublicKey: null, sharingKeySig: null };
   return {
     encryptedSharingKey: u.encrypted_sharing_key,
     sharingPublicKey: u.sharing_public_key,
@@ -67,6 +69,21 @@ export function parseSharingRecord(canonical: string): { p256: Uint8Array; mlkem
   return { p256, mlkem };
 }
 
+/**
+ * The stored record, parsed; null when there is none. A stored record was validated on the way in, so one that no
+ * longer parses is corruption: it is logged (one line, never its content) and treated as no key, so the account still
+ * signs in and a client can publish again.
+ */
+function storedRecord(record: string | null): { p256: Uint8Array; mlkem: Uint8Array | null } | null {
+  if (!record) return null;
+  try {
+    return parseSharingRecord(record);
+  } catch {
+    console.warn("sharing-key: stored record does not parse, treated as none");
+    return null;
+  }
+}
+
 /** `next` upgrades `prev` when `prev` has no ML-KEM key, `next` has one, and the P-256 keys are equal. */
 export function isSharingUpgrade(oldCanonical: string, newCanonical: string): boolean {
   const o = parseSharingRecord(oldCanonical);
@@ -104,7 +121,7 @@ const readColumns = (env: Env, userId: string) =>
 
 export async function getSharingKey(env: Env, userId: string): Promise<Response> {
   const u = await readColumns(env, userId);
-  if (!u || !u.sharing_public_key) throw new HttpError("not_found", 404, "No sharing key");
+  if (!u || !storedRecord(u.sharing_public_key)) throw new HttpError("not_found", 404, "No sharing key");
   return json(sharingKeyFields(u));
 }
 
@@ -142,8 +159,9 @@ export async function putSharingKey(env: Env, userId: string, body: unknown): Pr
   const stored = await readColumns(env, userId);
   if (!stored?.sharing_public_key) throw exists();
   if (stored.sharing_public_key === record) return json(sharingKeyFields(stored));
-  if (!isSharingUpgrade(stored.sharing_public_key, record)) throw exists();
-  // Upgrade: only if the record is still the one the decision was made on.
+  // A stored record that no longer parses counts as no key: it is replaced like an upgrade, by the guarded UPDATE below.
+  if (storedRecord(stored.sharing_public_key) && !isSharingUpgrade(stored.sharing_public_key, record)) throw exists();
+  // Upgrade (or replacing an unparseable record): only if the record is still the one the decision was made on.
   const up = await env.DB.prepare(
     `UPDATE users SET encrypted_sharing_key = ?, sharing_public_key = ?, sharing_key_sig = ? WHERE id = ? AND sharing_public_key = ?`,
   )
@@ -153,15 +171,10 @@ export async function putSharingKey(env: Env, userId: string, body: unknown): Pr
   return json({ encryptedSharingKey: sealed, sharingPublicKey: record, sharingKeySig: sigText });
 }
 
-/** "none", "p256" or "hybrid", from the stored record. */
+/** "none", "p256" or "hybrid", from the stored record ("none" for one that no longer parses). */
 export function sharingKeyKind(record: string | null): "none" | "p256" | "hybrid" {
-  if (!record) return "none";
-  // A stored record was validated on the way in: one that no longer parses is corruption, not "no key". No key material in the message.
-  try {
-    return parseSharingRecord(record).mlkem ? "hybrid" : "p256";
-  } catch {
-    throw new Error("Corrupt stored sharing key record");
-  }
+  const r = storedRecord(record);
+  return !r ? "none" : r.mlkem ? "hybrid" : "p256";
 }
 
 export async function sharingKeyRoutes(req: Request, env: Env): Promise<Response | null> {
