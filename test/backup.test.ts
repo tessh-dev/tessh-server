@@ -1,4 +1,6 @@
-import { createOwner } from "./helpers.ts";
+import { call, createOwner, registerUser, uuid } from "./helpers.ts";
+import { Database } from "../src/db.ts";
+import { handle } from "../src/index.ts";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,6 +88,31 @@ describe("backups", () => {
   it("makes download bytes that are a SQLite file", () => {
     const bytes = backupBytes(makeEnv());
     expect(Buffer.from(bytes).subarray(0, 15).toString()).toBe("SQLite format 3");
+  });
+
+  it("sharedVaults_surviveBackupAndRestore", async () => {
+    const { token } = await registerUser("sv-backup@x.com");
+    const v = uuid();
+    expect((await call("POST", "/v1/shared/vaults", { id: v }, token)).status).toBe(201);
+    const row = { id: uuid(), deleted: false, blob: "U0hBUkVE" };
+    const pushed = (await (await call("POST", "/v1/sync", { items: [], shared: [{ vault: v, keyVersion: 1, items: [row] }] }, token)).json()) as any;
+    expect(pushed.shared[0].cursor).toBe(1);
+    const before = await (await call("GET", "/v1/sync?vaults=", undefined, token)).text();
+
+    const file = join(tmp(), "restored.db");
+    writeFileSync(file, backupBytes(env));
+    const db = new Database(file);
+    try {
+      const restored = makeEnv({ DB: db });
+      const res = await handle(new Request("https://api.test/v1/sync?vaults=", { headers: { authorization: `Bearer ${token}` } }), restored);
+      expect(res.status).toBe(200);
+      const after = await res.text();
+      expect(after).toBe(before);
+      expect(JSON.parse(after).shared.vaults[0]).toMatchObject({ id: v, role: "owner", cursor: 1, items: [{ ...row, version: 1, keyVersion: 1 }] });
+      expect(db.prepare("SELECT cursor, bytes, item_count FROM shared_vaults WHERE id = ?").bind(v).firstSync()).toEqual({ cursor: 1, bytes: 8, item_count: 1 });
+    } finally {
+      db.close();
+    }
   });
 });
 

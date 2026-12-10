@@ -245,6 +245,18 @@ describe("sync", () => {
     ).rejects.toMatchObject({ code: "quota_exceeded" });
   });
 
+  it("only `vaults` (GET) and `shared` (POST) add the shared part; other keys leave today's answer", async () => {
+    const { token } = await registerUser("s22@x.com");
+    const a = item();
+    expect(Object.keys((await (await call("POST", "/v1/sync", { items: [a], other: 1 }, token)).json()) as any)).toEqual(["versions", "cursor"]);
+    expect(Object.keys(await pull(token))).toEqual(["items", "cursor", "hasMore"]);
+    const withShared = (await (await call("POST", "/v1/sync", { items: [], shared: [] }, token)).json()) as any;
+    expect(withShared).toEqual({ versions: {}, cursor: 1, shared: [] });
+    const p = (await (await call("GET", "/v1/sync?since=0&vaults=", undefined, token)).json()) as any;
+    expect(Object.keys(p)).toEqual(["items", "cursor", "hasMore", "shared"]);
+    expect(p.shared).toEqual({ vaults: [], gone: [] });
+  });
+
   it("a missing user row is 401, not 500", async () => {
     await expect(
       writeItems(env as any, uuid(), [{ id: uuid(), deleted: false, blob: "QQ==", size: 4 }]),

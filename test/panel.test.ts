@@ -403,6 +403,32 @@ describe("panel API", () => {
     expect(activity.events.find((e: any) => e.userId === userId && e.kind === "audit")).toMatchObject({ text: "You removed del" });
   });
 
+  it("panelRemovesAccount_removesHomedVaults", async () => {
+    const a = await registerUser("sv-panel-a@x.com");
+    const b = await registerUser("sv-panel-b@x.com");
+    const mine = uuid(), theirs = uuid();
+    expect((await call("POST", "/v1/shared/vaults", { id: mine }, a.token)).status).toBe(201);
+    expect((await call("POST", "/v1/shared/vaults", { id: theirs }, b.token)).status).toBe(201);
+    const now = new Date().toISOString();
+    await env.DB.prepare("INSERT INTO shared_members (id, vault_id, user_id, role, created_at) VALUES (?, ?, ?, 'edit', ?)").bind(uuid(), mine, b.userId, now).run();
+    await env.DB.prepare("INSERT INTO shared_members (id, vault_id, user_id, role, created_at) VALUES (?, ?, ?, 'edit', ?)").bind(uuid(), theirs, a.userId, now).run();
+    const row = () => ({ id: uuid(), deleted: false, blob: "QUJD" });
+    const pushed = await call("POST", "/v1/sync", { items: [], shared: [{ vault: mine, keyVersion: 1, items: [row()] }, { vault: theirs, keyVersion: 1, items: [row()] }] }, a.token);
+    expect(((await pushed.json()) as any).shared.map((r: any) => r.cursor)).toEqual([1, 1]);
+
+    expect((await panel("DELETE", `/admin/api/team/${a.userId}`)).status).toBe(200);
+    expect(await env.DB.prepare("SELECT 1 FROM shared_vaults WHERE id = ?").bind(mine).first()).toBeNull();
+    for (const t of ["shared_items", "shared_members"]) {
+      expect(await env.DB.prepare(`SELECT 1 FROM ${t} WHERE vault_id = ?`).bind(mine).first(), t).toBeNull();
+    }
+    expect(await env.DB.prepare("SELECT 1 FROM shared_members WHERE user_id = ?").bind(a.userId).first()).toBeNull();
+    expect(await env.DB.prepare("SELECT 1 FROM shared_vaults WHERE id = ?").bind(theirs).first()).not.toBeNull();
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM shared_items WHERE vault_id = ?").bind(theirs).first<{ n: number }>())!.n).toBe(1);
+    const p = (await (await call("GET", `/v1/sync?vaults=${mine}:0:1`, undefined, b.token)).json()) as any;
+    expect(p.shared.gone).toEqual([mine]);
+    expect(p.shared.vaults.map((x: any) => x.id)).toEqual([theirs]);
+  });
+
   it("the owner's own account can't be suspended or removed", async () => {
     const { userId } = await registerUser("me@x.com");
     env.SETTINGS.ownerUserId = userId;

@@ -15,6 +15,7 @@ import type { Env } from "./index.ts";
 import { checkInviteLimit, consumeInviteStatements, countInviteFailure, findUsableInvite, invalidInvite } from "./invites.ts";
 export { resetInviteAttempts } from "./invites.ts";
 import { assertCanSignIn, effectiveLimits } from "./limits.ts";
+import { deleteHomedVaultsStatements } from "./shared-vaults.ts";
 import { type SharingColumns, sharingKeyFields, sharingKeyKind } from "./sharing-key.ts";
 import { matchSetupCode } from "./setup-code.ts";
 import { originFor, saveSetting } from "./settings.ts";
@@ -431,8 +432,10 @@ async function changePassword(req: Request, env: Env): Promise<Response> {
 }
 
 export function deleteUserStatements(env: Env, userId: string): Statement[] {
-  return ["approval_lookup_failures", "approvals", "recovery_tokens", "login_challenges", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"]
-    .map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId))
+  const tables = ["approval_lookup_failures", "approvals", "recovery_tokens", "login_challenges", "two_step_failures", "backup_codes", "totp", "sessions", "devices", "items", "keypages"];
+  // Shared vaults the account homes (with their rows, members and invites) and its member rows elsewhere.
+  return deleteHomedVaultsStatements(env, userId)
+    .concat(tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(userId)))
     // The failure tables have no FK (keyed by email), so they must go before the users row does.
     .concat(
       ["login_failures", "recovery_failures"].map((t) =>
