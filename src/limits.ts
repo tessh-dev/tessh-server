@@ -46,7 +46,7 @@ export const LIMIT_SQL = {
 
 /**
  * Shared vault limit defaults: each vault has its own budget (bytes are summed base64 blob lengths, items count
- * tombstones), separate from every member's personal allowance. `vaultsPerAccount` counts vaults an account homes;
+ * tombstones), separate from every member's personal allowance. `vaultsPerAccount` counts vaults an account homes (never more than `vaultsPerRequest`, so a client can always list them all);
  * `vaultsPerRequest` caps the vaults named in one sync request (`vaults=` or `shared`). The first three are the
  * defaults for the settings shared_vault_bytes, shared_vault_items and shared_vaults_per_account.
  */
@@ -62,7 +62,7 @@ const orNoLimit = (sql: string) => `(SELECT CASE WHEN b < 0 THEN 900719925474099
 export const SHARED_LIMIT_SQL = {
   vaultBytes: orNoLimit(setting("shared_vault_bytes", SHARED_LIMITS.vaultBytes)),
   vaultItems: orNoLimit(setting("shared_vault_items", SHARED_LIMITS.vaultItems)),
-  vaultsPerAccount: `(SELECT ${setting("shared_vaults_per_account", SHARED_LIMITS.vaultsPerAccount)})`,
+  vaultsPerAccount: `(SELECT MIN(${setting("shared_vaults_per_account", SHARED_LIMITS.vaultsPerAccount)}, ${SHARED_LIMITS.vaultsPerRequest}))`,
 };
 
 export const suspendedError =() => new HttpError("account_suspended", 403, "This account is suspended");

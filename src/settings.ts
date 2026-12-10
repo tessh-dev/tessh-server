@@ -3,7 +3,7 @@ import { normalisePublicURL, parseSignups, type Signups } from "./config.ts";
 import type { Database } from "./db.ts";
 import { HttpError } from "./http.ts";
 import type { Env } from "./index.ts";
-import { DEFAULT_LIMITS } from "./limits.ts";
+import { DEFAULT_LIMITS, SHARED_LIMITS } from "./limits.ts";
 
 export type SettingKey =
   | "name"
@@ -131,7 +131,7 @@ function normalise(key: SettingKey, value: string): string {
     }
     case "shared_vaults_per_account": {
       const n = Number(value);
-      if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n <= 0) throw invalid(`${key} must be a positive number`);
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n <= 0 || n > SHARED_LIMITS.vaultsPerRequest) throw invalid(`${key} must be a positive number, at most ${SHARED_LIMITS.vaultsPerRequest}`);
       return String(n);
     }
     case "setup_done":

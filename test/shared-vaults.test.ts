@@ -754,17 +754,32 @@ describe("on this server", () => {
     }
   });
 
+  it("a stored vaults-per-account value above the per-request cap behaves as the cap", async () => {
+    try {
+      const { token } = await registerUser("sv-l2@x.com");
+      env.DB.prepare("INSERT INTO settings (key, value) VALUES ('shared_vaults_per_account', '50') ON CONFLICT(key) DO UPDATE SET value = excluded.value").execSync();
+      for (let i = 0; i < SHARED_LIMITS.vaultsPerRequest; i++) await makeVault(token);
+      const over = await create(token, uuid());
+      expect(over.status).toBe(403);
+      expect(await over.json()).toMatchObject({ error: "shared_vault_limit", limit: SHARED_LIMITS.vaultsPerRequest });
+    } finally {
+      await clearShared();
+    }
+  });
+
   it("the shared limit settings take -1 (no limit) for the budget and a positive number for each", () => {
     try {
       for (const [k, v] of [
         ["shared_vault_bytes", "0"], ["shared_vault_bytes", "-5"], ["shared_vault_bytes", "1.5"], ["shared_vault_bytes", "abc"],
         ["shared_vault_items", "0"], ["shared_vault_items", "-2"], ["shared_vault_items", ""],
         ["shared_vaults_per_account", "0"], ["shared_vaults_per_account", "-1"], ["shared_vaults_per_account", "x"],
+        ["shared_vaults_per_account", "21"], ["shared_vaults_per_account", "50"],
       ] as [SettingKey, string][]) {
         expect(() => saveSetting(env, k, v), `${k}=${v}`).toThrow(expect.objectContaining({ code: "invalid_request", status: 400 }));
       }
       saveSetting(env, "shared_vault_bytes", "-1");
       saveSetting(env, "shared_vault_items", "100");
+      saveSetting(env, "shared_vaults_per_account", "20");
       saveSetting(env, "shared_vaults_per_account", "12");
       const rows = env.DB.prepare("SELECT key, value FROM settings WHERE key LIKE 'shared_%' ORDER BY key").execSync<{ key: string; value: string }>().results;
       expect(rows).toEqual([
