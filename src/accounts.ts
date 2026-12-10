@@ -15,6 +15,7 @@ import type { Env } from "./index.ts";
 import { checkInviteLimit, consumeInviteStatements, countInviteFailure, findUsableInvite, invalidInvite } from "./invites.ts";
 export { resetInviteAttempts } from "./invites.ts";
 import { assertCanSignIn, effectiveLimits } from "./limits.ts";
+import { type SharingColumns, sharingKeyFields, sharingKeyKind } from "./sharing-key.ts";
 import { matchSetupCode } from "./setup-code.ts";
 import { originFor, saveSetting } from "./settings.ts";
 import { issueChallenge, isEnabled, requireSecondFactor, twoStepView } from "./two-step.ts";
@@ -66,7 +67,7 @@ export function parseKdf(v: unknown): typeof KDF {
 const finite = (n: number) => (Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER);
 
 export async function accountView(env: Env, userId: string) {
-  const u = await env.DB.prepare("SELECT email, username, recovery_hash, recovery_created_at, created_at FROM users WHERE id = ?")
+  const u = await env.DB.prepare("SELECT email, username, recovery_hash, recovery_created_at, created_at, sharing_public_key FROM users WHERE id = ?")
     .bind(userId)
     .first<{
       email: string;
@@ -74,6 +75,7 @@ export async function accountView(env: Env, userId: string) {
       recovery_hash: string | null;
       recovery_created_at: string | null;
       created_at: string;
+      sharing_public_key: string | null;
     }>();
   if (!u) throw new HttpError("unauthorized", 401, "Missing or invalid token");
   const use = await env.DB.prepare("SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS items FROM items WHERE user_id = ?")
@@ -93,6 +95,7 @@ export async function accountView(env: Env, userId: string) {
     createdAt: u.created_at,
     keyPageSeq: page?.seq ?? 0,
     two_step: await twoStepView(env, userId),
+    sharingKey: sharingKeyKind(u.sharing_public_key),
   };
 }
 
@@ -319,9 +322,9 @@ export async function loginSuccess(
   device: { name: string; platform: string },
   pre: Statement[],
 ): Promise<Response> {
-  const u = await env.DB.prepare("SELECT wrapped_vault_key, encrypted_signing_key, signer_public_key FROM users WHERE id = ?")
+  const u = await env.DB.prepare("SELECT wrapped_vault_key, encrypted_signing_key, signer_public_key, encrypted_sharing_key, sharing_public_key, sharing_key_sig FROM users WHERE id = ?")
     .bind(userId)
-    .first<{ wrapped_vault_key: string; encrypted_signing_key: string; signer_public_key: string }>();
+    .first<{ wrapped_vault_key: string; encrypted_signing_key: string; signer_public_key: string } & SharingColumns>();
   if (!u) throw new HttpError("invalid_credentials", 401, "Invalid email or password");
   await assertCanSignIn(env, userId);
   const deviceId = crypto.randomUUID();
@@ -334,6 +337,7 @@ export async function loginSuccess(
     wrappedVaultKey: u.wrapped_vault_key,
     encryptedSigningKey: u.encrypted_signing_key,
     signerPublicKey: u.signer_public_key,
+    ...sharingKeyFields(u),
     account: await accountView(env, userId),
   });
 }

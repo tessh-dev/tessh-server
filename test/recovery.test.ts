@@ -25,12 +25,22 @@ const finishBody = (recoveryToken: string, over: Record<string, unknown> = {}) =
 const tokenOf = async (email: string) => ((await (await start(email)).json()) as any).recoveryToken as string;
 
 describe("recovery", () => {
+  it("recover start returns the stored sharing key", async () => {
+    const u = await registerUser("rsk@x.com");
+    await env.DB.prepare("UPDATE users SET encrypted_sharing_key = 'sealed-x', sharing_public_key = 'rec', sharing_key_sig = 'sig' WHERE id = ?").bind(u.userId).run();
+    const r = (await (await start("rsk@x.com")).json()) as any;
+    expect(r).toMatchObject({ encryptedSharingKey: "sealed-x", sharingPublicKey: "rec", sharingKeySig: "sig" });
+  });
+
   it("recover start: right code returns token and wrapped key; wrong code and unknown email look identical", async () => {
     await registerUser("rs@x.com");
     const ok = await start("RS@x.com ");
     expect(ok.status).toBe(200);
     const r = (await ok.json()) as any;
-    expect(Object.keys(r).sort()).toEqual(["encryptedSigningKey", "recoveryToken", "signerPublicKey", "wrappedVaultKeyRecovery"]);
+    expect(Object.keys(r).sort()).toEqual([
+      "encryptedSharingKey", "encryptedSigningKey", "recoveryToken", "sharingKeySig", "sharingPublicKey", "signerPublicKey", "wrappedVaultKeyRecovery",
+    ]);
+    expect(r).toMatchObject({ encryptedSharingKey: null, sharingPublicKey: null, sharingKeySig: null });
     expect(r.recoveryToken).toMatch(/^trc_[A-Za-z0-9_-]{43}$/);
     expect(r.wrappedVaultKeyRecovery).toBe(WRAPPED_RECOVERY);
     expect(r.signerPublicKey).toMatch(/^ssh-ed25519 /);

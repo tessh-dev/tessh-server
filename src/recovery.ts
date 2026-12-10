@@ -12,6 +12,7 @@ import {
 } from "./auth.ts";
 import { accountView, b64Field, invalid, normaliseEmail, obj, parseDevice, parseKdf, requireAuthKey, sessionStatements } from "./accounts.ts";
 import { HttpError, json, readJSON } from "./http.ts";
+import { type SharingColumns, sharingKeyFields } from "./sharing-key.ts";
 import { assertNotSuspended } from "./limits.ts";
 import type { Env } from "./index.ts";
 
@@ -57,7 +58,7 @@ async function start(req: Request, env: Env): Promise<Response> {
   if ((count?.n ?? 0) > MAX_FAILURES) throw new HttpError("rate_limited", 429, "Too many attempts, try again later");
 
   const u = await env.DB.prepare(
-    "SELECT id, recovery_hash, wrapped_vault_key_recovery, encrypted_signing_key, signer_public_key FROM users WHERE email = ?",
+    "SELECT id, recovery_hash, wrapped_vault_key_recovery, encrypted_signing_key, signer_public_key, encrypted_sharing_key, sharing_public_key, sharing_key_sig FROM users WHERE email = ?",
   )
     .bind(email)
     .first<{
@@ -66,7 +67,7 @@ async function start(req: Request, env: Env): Promise<Response> {
       wrapped_vault_key_recovery: string | null;
       encrypted_signing_key: string;
       signer_public_key: string;
-    }>();
+    } & SharingColumns>();
   const ok = timingSafeEqualHex(given, u?.recovery_hash ?? DUMMY_HASH);
   if (!u || !u.recovery_hash || !u.wrapped_vault_key_recovery || !ok) throw badCode();
 
@@ -83,6 +84,7 @@ async function start(req: Request, env: Env): Promise<Response> {
     wrappedVaultKeyRecovery: u.wrapped_vault_key_recovery,
     encryptedSigningKey: u.encrypted_signing_key,
     signerPublicKey: u.signer_public_key,
+    ...sharingKeyFields(u),
   });
 }
 

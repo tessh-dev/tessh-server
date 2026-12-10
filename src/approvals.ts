@@ -7,6 +7,7 @@ import { accountView, b64Field, invalid, normaliseEmail, obj, parseDevice, requi
 import { authenticate, encodeBase64, isGuardFailure, randomBase64Url32, sha256Hex, timingSafeEqualHex } from "./auth.ts";
 import type { Statement } from "./db.ts";
 import { HttpError, clientIP, json, limitKey, readJSON } from "./http.ts";
+import { type SharingColumns, sharingKeyFields } from "./sharing-key.ts";
 import type { Env } from "./index.ts";
 import { assertCanSignIn } from "./limits.ts";
 import { lookupPanelRequest } from "./panel-requests.ts";
@@ -181,9 +182,9 @@ async function poll(req: Request, env: Env, id: string): Promise<Response> {
   const token = await sessionTokenFor(pollToken);
   const tokenHash = await sha256Hex(token);
   if (!r.token_hash || !timingSafeEqualHex(tokenHash, r.token_hash)) throw notFound();
-  const u = await env.DB.prepare("SELECT encrypted_signing_key, signer_public_key FROM users WHERE id = ?")
+  const u = await env.DB.prepare("SELECT encrypted_signing_key, signer_public_key, encrypted_sharing_key, sharing_public_key, sharing_key_sig FROM users WHERE id = ?")
     .bind(r.user_id)
-    .first<{ encrypted_signing_key: string; signer_public_key: string }>();
+    .first<{ encrypted_signing_key: string; signer_public_key: string } & SharingColumns>();
   if (!u) return json({ status: "expired" });
   try {
     // Exactly once: the guard aborts the batch if another poll already took it.
@@ -208,6 +209,7 @@ async function poll(req: Request, env: Env, id: string): Promise<Response> {
     ...(r.kem_ciphertext ? { kemCiphertext: r.kem_ciphertext } : {}),
     encryptedSigningKey: u.encrypted_signing_key,
     signerPublicKey: u.signer_public_key,
+    ...sharingKeyFields(u),
     account: await accountView(env, r.user_id!),
   });
 }

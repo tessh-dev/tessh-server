@@ -29,7 +29,8 @@ export type ErrorCode =
   | "too_many_attempts"
   | "invite_invalid"
   | "cannot_remove_owner"
-  | "code_required";
+  | "code_required"
+  | "sharing_key_exists";
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 

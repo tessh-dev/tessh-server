@@ -217,6 +217,17 @@ describe("approve and handover", () => {
     expect((await approveReq(token, s.requestId, { authKey: pwKey }, { approverPublicKey: b64(bytes(65, 4)) })).status).toBe(400);
   });
 
+  it("hands the stored sharing key to the approved device", async () => {
+    const { s, token, userId } = await setup();
+    const sk = vectors("sharing-key.json");
+    await env.DB.prepare("UPDATE users SET encrypted_sharing_key = ?, sharing_public_key = ?, sharing_key_sig = ? WHERE id = ?")
+      .bind("sealed-x", sk.recordP256Only, sk.recordP256OnlySig, userId).run();
+    expect((await approveReq(token, s.requestId)).status).toBe(200);
+    const r = (await (await pollReq(s)).json()) as any;
+    expect(r).toMatchObject({ encryptedSharingKey: "sealed-x", sharingPublicKey: sk.recordP256Only, sharingKeySig: sk.recordP256OnlySig });
+    expect(r.account.sharingKey).toBe("p256");
+  });
+
   it("creates the session once and hands it over once, then wipes the row", async () => {
     const { s, token, userId } = await setup();
     const approverKey = await p256();
@@ -240,12 +251,14 @@ describe("approve and handover", () => {
     expect(first.status).toBe(200);
     const r = (await first.json()) as any;
     expect(Object.keys(r).sort()).toEqual(
-      ["account", "approverPublicKey", "deviceId", "encryptedSigningKey", "sealedPayload", "signerPublicKey", "status", "token"],
+      ["account", "approverPublicKey", "deviceId", "encryptedSharingKey", "encryptedSigningKey", "sealedPayload", "sharingKeySig", "sharingPublicKey", "signerPublicKey", "status", "token"],
     );
     expect(r).toMatchObject({
       status: "approved", deviceId: ap.deviceId, approverPublicKey: approverKey, sealedPayload: SEALED,
       encryptedSigningKey: b64(bytes(60, 4)), signerPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFrZQ",
     });
+    expect(r).toMatchObject({ encryptedSharingKey: null, sharingPublicKey: null, sharingKeySig: null });
+    expect(r.account.sharingKey).toBe("none");
     expect(r.account.email).toBeDefined();
     // The token is the new device's session.
     const me = await call("GET", "/v1/account", undefined, r.token);

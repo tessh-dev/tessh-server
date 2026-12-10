@@ -232,7 +232,7 @@ describe("two-step sign-in", () => {
     const res = await two({ challenge, code: await codeAt(u.secret) });
     expect(res.status).toBe(200);
     const r = (await res.json()) as any;
-    expect(Object.keys(r).sort()).toEqual(["account", "deviceId", "encryptedSigningKey", "signerPublicKey", "token", "wrappedVaultKey"]);
+    expect(Object.keys(r).sort()).toEqual(["account", "deviceId", "encryptedSharingKey", "encryptedSigningKey", "sharingKeySig", "sharingPublicKey", "signerPublicKey", "token", "wrappedVaultKey"]);
     expect(r.account.two_step).toEqual({ enabled: true, backup_codes_left: 8 });
     expect((await call("GET", "/v1/account", undefined, r.token)).status).toBe(200);
     const d = await env.DB.prepare("SELECT name, platform FROM devices WHERE id = ?").bind(r.deviceId).first<any>();

@@ -10,6 +10,7 @@ import { keypageRoutes } from "./keypage.ts";
 import { joinRoutes } from "./web/join.ts";
 import { keysHost } from "./keys-host.ts";
 import { recoveryRoutes } from "./recovery.ts";
+import { sharingKeyRoutes } from "./sharing-key.ts";
 import { syncRoutes } from "./sync.ts";
 import { serveAsset, serveRootIcon } from "./web/assets.ts";
 import { panelRoutes } from "./web/panel.ts";
@@ -85,6 +86,7 @@ async function api(req: Request, env: Env): Promise<Response> {
   if (read && pathname === "/v1/server") return json(serverInfo(req, env), 200, { "access-control-allow-origin": "*" });
   const res =
     (await twoStepRoutes(req, env)) ??
+    (await sharingKeyRoutes(req, env)) ??
     (await accountRoutes(req, env)) ??
     (await approvalRoutes(req, env)) ??
     (await panelRequestRoutes(req, env)) ??
