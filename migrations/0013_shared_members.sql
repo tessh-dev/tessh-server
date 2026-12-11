@@ -21,11 +21,12 @@ CREATE TABLE shared_redeem_attempts (
 CREATE INDEX shared_redeem_attempts_subject ON shared_redeem_attempts (subject, at);
 
 -- Every version of a vault's roster, kept so a device that missed several can be sent each step in order.
--- version is the vault's members_version when the roster row was written; roster is that row's sealed blob as stored.
+-- version is the vault's members_version when the roster row was written; roster is that row's sealed blob as stored, key_version the key version it was pushed with.
 CREATE TABLE shared_roster_versions (
   vault_id TEXT NOT NULL,
   version INTEGER NOT NULL,
   roster TEXT NOT NULL,
+  key_version INTEGER NOT NULL,
   PRIMARY KEY (vault_id, version)
 );
 
