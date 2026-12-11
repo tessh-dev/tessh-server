@@ -277,7 +277,7 @@ describe("shared members: roster versions", () => {
     }
     const all = (await pullVaults(owner, `${v}:0:0`)).vaults[0];
     expect(all.rosterChain.map((r: Json) => [r.version, r.roster])).toEqual([[2, "QUFB"], [3, "QkJC"], [4, "Q0ND"]]);
-    expect(Object.keys(all.rosterChain[0])).toEqual(["version", "roster", "sig"]);
+    expect(Object.keys(all.rosterChain[0])).toEqual(["version", "roster"]);
     const behind = (await pullVaults(owner, `${v}:3:2`)).vaults[0];
     expect(behind.rosterChain.map((r: Json) => r.version)).toEqual([3, 4]);
     expect((await pullVaults(owner, `${v}:3:4`)).vaults[0].rosterChain).toBeUndefined();

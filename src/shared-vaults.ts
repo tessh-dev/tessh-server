@@ -206,7 +206,7 @@ async function writeEntry(env: Env, userId: string, e: { vault: string; keyVersi
       : [
           env.DB.prepare("UPDATE shared_vaults SET members_version = members_version + 1 WHERE id = ?").bind(e.vault),
           env.DB.prepare(
-            "INSERT INTO shared_roster_versions (vault_id, version, roster, sig) SELECT id, members_version, ?2, '' FROM shared_vaults WHERE id = ?1",
+            "INSERT INTO shared_roster_versions (vault_id, version, roster) SELECT id, members_version, ?2 FROM shared_vaults WHERE id = ?1",
           ).bind(e.vault, rosterBlob),
         ]),
     env.DB.prepare(

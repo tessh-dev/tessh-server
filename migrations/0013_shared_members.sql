@@ -26,7 +26,6 @@ CREATE TABLE shared_roster_versions (
   vault_id TEXT NOT NULL,
   version INTEGER NOT NULL,
   roster TEXT NOT NULL,
-  sig TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (vault_id, version)
 );
 
