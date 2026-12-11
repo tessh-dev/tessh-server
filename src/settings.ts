@@ -17,7 +17,9 @@ export type SettingKey =
   // Shared vault limits (limits.ts SHARED_LIMITS has the defaults). Read in SQL by the guards, never cached in Settings.
   | "shared_vault_bytes"
   | "shared_vault_items"
-  | "shared_vaults_per_account";
+  | "shared_vaults_per_account"
+  | "shared_vault_members"
+  | "shared_vaults_joined";
 
 type LockableKey = "name" | "public_url" | "signups";
 
@@ -132,6 +134,13 @@ function normalise(key: SettingKey, value: string): string {
     case "shared_vaults_per_account": {
       const n = Number(value);
       if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n <= 0 || n > SHARED_LIMITS.vaultsPerRequest) throw invalid(`${key} must be a positive number, at most ${SHARED_LIMITS.vaultsPerRequest}`);
+      return String(n);
+    }
+    case "shared_vault_members":
+    case "shared_vaults_joined": {
+      const max = key === "shared_vault_members" ? SHARED_LIMITS.vaultMembers : SHARED_LIMITS.vaultsJoined;
+      const n = Number(value);
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n <= 0 || n > max) throw invalid(`${key} must be a positive number, at most ${max}`);
       return String(n);
     }
     case "setup_done":

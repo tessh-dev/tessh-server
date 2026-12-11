@@ -1,7 +1,7 @@
 /**
  * Shared vaults (spec/sync-protocol.md § Shared spaces › Routes). A shared vault is its own item space with its own
  * cursor, key version and budget. This server makes and deletes vaults and syncs their rows inside GET/POST /v1/sync;
- * nobody can be invited yet, so every vault has exactly one member, its maker (role owner).
+ * who is in a vault (invites, roles, key changes, hand over) is in shared-members.ts.
  *
  * Every read and write checks membership by the signed-in account. A non-member gets exactly what a missing vault
  * gets. User ids never go on the wire: members are named by their own random member id.
@@ -11,13 +11,14 @@ import type { Statement } from "./db.ts";
 import { HttpError, json, readJSON } from "./http.ts";
 import type { Env } from "./index.ts";
 import { SHARED_LIMITS, SHARED_LIMIT_SQL } from "./limits.ts";
+import { vaultExtras, type VaultExtras } from "./shared-members.ts";
 import { type NewItem, PAGE, UUID, invalid, parseItems } from "./sync.ts";
 
 const NUM = /^\d{1,15}$/;
 
 const notFound = () => new HttpError("not_found", 404, "No such shared vault");
 
-export interface SharedVaultAnswer {
+export interface SharedVaultAnswer extends VaultExtras {
   id: string;
   memberId: string;
   role: string;
@@ -41,19 +42,24 @@ export async function rosterItemId(vaultId: string): Promise<string> {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** `vaults=<id>:<cursor>:<membersVersion>,…`: 0 to 20 entries, ids unique, both numbers 1 to 15 digits. */
-export function parseVaultsParam(raw: string): { id: string; cursor: number; membersVersion: number }[] {
+/**
+ * `vaults=<id>:<cursor>:<membersVersion>[:<keyVersion>],…`: 0 to 20 entries, ids unique, the numbers 1 to 15 digits.
+ * A three-number entry means key version 0.
+ */
+export function parseVaultsParam(raw: string): { id: string; cursor: number; membersVersion: number; keyVersion: number }[] {
   if (raw === "") return [];
   const parts = raw.split(",");
   if (parts.length > SHARED_LIMITS.vaultsPerRequest) throw invalid(`At most ${SHARED_LIMITS.vaultsPerRequest} vaults per request`);
   const seen = new Set<string>();
   return parts.map((p) => {
     const f = p.split(":");
-    if (f.length !== 3 || !UUID.test(f[0]) || !NUM.test(f[1]) || !NUM.test(f[2])) throw invalid("vaults must be <id>:<cursor>:<membersVersion>,…");
+    if ((f.length !== 3 && f.length !== 4) || !UUID.test(f[0]) || !f.slice(1).every((x) => NUM.test(x))) {
+      throw invalid("vaults must be <id>:<cursor>:<membersVersion>[:<keyVersion>],…");
+    }
     const id = f[0].toLowerCase();
     if (seen.has(id)) throw invalid("Duplicate vault id");
     seen.add(id);
-    return { id, cursor: Number(f[1]), membersVersion: Number(f[2]) };
+    return { id, cursor: Number(f[1]), membersVersion: Number(f[2]), keyVersion: f.length === 4 ? Number(f[3]) : 0 };
   });
 }
 
@@ -85,17 +91,21 @@ export async function readVaultRows(env: Env, userId: string, vaultId: string, s
 export async function pullShared(
   env: Env,
   userId: string,
-  asked: ReturnType<typeof parseVaultsParam>,
+  asked: (Omit<ReturnType<typeof parseVaultsParam>[number], "keyVersion"> & { keyVersion?: number })[],
 ): Promise<{ vaults: SharedVaultAnswer[]; gone: string[] }> {
   // `lowest` uses the partial index shared_items_kv (vault_id, key_version) WHERE blob IS NOT NULL.
   const { results: mine } = await env.DB.prepare(
     `SELECT v.id, m.id AS member_id, m.role, v.cursor, v.key_version, v.rekey_needed, v.members_version,
-            (SELECT MIN(key_version) FROM shared_items WHERE vault_id = v.id AND blob IS NOT NULL) AS lowest
+            (SELECT MIN(key_version) FROM shared_items WHERE vault_id = v.id AND blob IS NOT NULL) AS lowest,
+            v.handover_to, m.wrapped_key, m.wrapped_key_version,
+            (SELECT hm.id FROM shared_members hm WHERE hm.vault_id = v.id AND hm.user_id = v.home_user_id) AS home
      FROM shared_members m JOIN shared_vaults v ON v.id = m.vault_id WHERE m.user_id = ? ORDER BY v.id`,
   )
     .bind(userId)
-    .all<{ id: string; member_id: string; role: string; cursor: number; key_version: number; rekey_needed: number; members_version: number; lowest: number | null }>();
+    .all<{ id: string; member_id: string; role: string; cursor: number; key_version: number; rekey_needed: number; members_version: number; lowest: number | null;
+      handover_to: string | null; wrapped_key: string | null; wrapped_key_version: number | null; home: string | null }>();
   const since = new Map(asked.map((x) => [x.id, x.cursor]));
+  const known = new Map(asked.map((x) => [x.id, x]));
   let budget = PAGE;
   const vaults: SharedVaultAnswer[] = [];
   for (const v of mine) {
@@ -111,6 +121,7 @@ export async function pullShared(
       lowestKeyVersion: v.lowest ?? v.key_version,
       rekeyNeeded: v.rekey_needed === 1,
       membersVersion: v.members_version,
+      ...(await vaultExtras(env, v, v.role === "owner", known.get(v.id))),
       items,
       cursor,
       hasMore: v.cursor > cursor,
@@ -172,7 +183,8 @@ async function emptyEntry(env: Env, userId: string, vault: string): Promise<Entr
 async function writeEntry(env: Env, userId: string, e: { vault: string; keyVersion: number; items: NewItem[] }): Promise<EntryResult> {
   const n = e.items.length;
   const roster = await rosterItemId(e.vault);
-  const touchesRoster = e.items.some((it) => it.id === roster) ? 1 : 0;
+  // The roster row and the vault row itself are the owners' to write.
+  const touchesRoster = e.items.some((it) => it.id === roster || it.id === e.vault) ? 1 : 0;
   // Limits come from settings (SHARED_LIMIT_SQL), read by the guard inside the same transaction.
   const may = `id = ?1 AND key_version = ?2 AND EXISTS (SELECT 1 FROM shared_members WHERE vault_id = ?1 AND user_id = ?3
     AND (role = 'owner' OR (role = 'edit' AND ?4 = 0)))`;
@@ -189,7 +201,7 @@ async function writeEntry(env: Env, userId: string, e: { vault: string; keyVersi
     ),
     env.DB.prepare(
       `UPDATE shared_vaults SET bytes = (SELECT COALESCE(SUM(size), 0) FROM shared_items WHERE vault_id = ?1),
-         item_count = (SELECT COUNT(*) FROM shared_items WHERE vault_id = ?1) WHERE id = ?1`,
+         item_count = (SELECT COUNT(*) FROM shared_items WHERE vault_id = ?1 AND deleted = 0) WHERE id = ?1`,
     ).bind(e.vault),
     env.DB.prepare(
       `INSERT INTO quota_guard (ok) SELECT 0 FROM shared_vaults WHERE id = ?1
@@ -221,7 +233,7 @@ async function whyRefused(env: Env, userId: string, vault: string, keyVersion: n
     .first<{ key_version: number; role: string }>();
   if (!r) return "not_member";
   if (r.role === "view" || (r.role !== "owner" && touchesRoster)) return "forbidden";
-  // A state change between the batch and this read (none can happen while vaults have one member) also lands here: pull and retry.
+  // A state change between the batch and this read (a role change, say) also lands here: pull and retry.
   return "rekey";
 }
 
@@ -295,6 +307,12 @@ export function deleteHomedVaultsStatements(env: Env, userId: string): Statement
       env.DB.prepare(`DELETE FROM ${t} WHERE vault_id IN (${homed})`).bind(userId),
     ),
     env.DB.prepare("DELETE FROM shared_vaults WHERE home_user_id = ?").bind(userId),
+    // Vaults the account leaves behind need a key change, and a hand over offered to it lapses.
+    env.DB.prepare(
+      `UPDATE shared_vaults SET rekey_needed = 1, members_version = members_version + 1,
+         handover_to = CASE WHEN handover_to IN (SELECT id FROM shared_members WHERE user_id = ?1) THEN NULL ELSE handover_to END
+       WHERE id IN (SELECT vault_id FROM shared_members WHERE user_id = ?1)`,
+    ).bind(userId),
     env.DB.prepare("DELETE FROM shared_members WHERE user_id = ?").bind(userId),
   ];
 }

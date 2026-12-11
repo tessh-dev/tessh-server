@@ -175,7 +175,8 @@ describe("shared vaults: pull", () => {
     expect(p.shared.gone).toEqual([]);
     const sv = p.shared.vaults[0];
     expect(Object.keys(sv)).toEqual([
-      "id", "memberId", "role", "keyVersion", "lowestKeyVersion", "rekeyNeeded", "membersVersion", "items", "cursor", "hasMore",
+      "id", "memberId", "role", "keyVersion", "lowestKeyVersion", "rekeyNeeded", "membersVersion", "home", "handoverTo",
+      "wrappedKey", "wrappedKeyVersion", "items", "cursor", "hasMore",
     ]);
     expect(sv).toMatchObject({ id: v, role: "owner", keyVersion: 1, lowestKeyVersion: 1, rekeyNeeded: false, membersVersion: 1, cursor: 3, hasMore: false });
     expect(sv.items).toEqual([
@@ -280,7 +281,8 @@ describe("shared vaults: pull", () => {
       `${id}:-1:1`,
       `${id}:1.5:1`,
       `${id}:0`,
-      `${id}:0:1:2`,
+      `${id}:0:1:2:3`,
+      `${id}:0:1:z`,
       `nope:0:1`,
       `${id}:1234567890123456:1`,
       `${id}::1`,
@@ -331,7 +333,7 @@ describe("shared vaults: push", () => {
       { id: b.id, version: 2, deleted: 1, blob: null, size: 0, key_version: 2 },
     ]);
     const vr = await env.DB.prepare("SELECT cursor, bytes, item_count FROM shared_vaults WHERE id = ?").bind(v).first<any>();
-    expect(vr).toEqual({ cursor: 2, bytes: 4, item_count: 2 });
+    expect(vr).toEqual({ cursor: 2, bytes: 4, item_count: 1 });
     // Shared rows never show in the personal pull.
     expect((await pull(token)).items.map((x: Json) => x.id)).not.toContain(a.id);
   });
@@ -648,8 +650,9 @@ describe("shared vaults: follow-ups", () => {
     await seedRows(v3, 1);
     const c = countingEnv();
     const r = await pullShared(c.env, userId, []);
-    // Membership + v1 + v2; v3 is reported from its cursor without a query.
-    expect(c.counter.statements).toBe(3);
+    // Membership + v1 + v2; v3 is reported from its cursor without a rows query. Unlisted vaults also read their
+    // members and invites (2 each).
+    expect(c.counter.statements).toBe(9);
     expect(r.vaults.map((x) => [x.items.length, x.cursor, x.hasMore])).toEqual([[400, 400, false], [100, 100, true], [0, 0, true]]);
     const r2 = await pullShared(env as any, userId, [
       { id: v1, cursor: 400, membersVersion: 1 }, { id: v2, cursor: 100, membersVersion: 1 }, { id: v3, cursor: 0, membersVersion: 1 },
@@ -691,10 +694,10 @@ describe("shared vaults: follow-ups", () => {
     const { token } = await registerUser("sv-f6@x.com");
     const v = await makeVault(token);
     await seedRows(v, SHARED_LIMITS.vaultItems - 1);
-    const ok = await pushJ(token, { items: [], shared: [{ vault: v, keyVersion: 1, items: [{ id: uuid(), deleted: true, blob: null }] }] });
+    const ok = await pushJ(token, { items: [], shared: [{ vault: v, keyVersion: 1, items: [item()] }] });
     expect(ok.shared[0].cursor).toBe(SHARED_LIMITS.vaultItems);
     expect((await env.DB.prepare("SELECT item_count FROM shared_vaults WHERE id = ?").bind(v).first<any>()).item_count).toBe(SHARED_LIMITS.vaultItems);
-    const over = await pushJ(token, { items: [], shared: [{ vault: v, keyVersion: 1, items: [{ id: uuid(), deleted: true, blob: null }] }] });
+    const over = await pushJ(token, { items: [], shared: [{ vault: v, keyVersion: 1, items: [item()] }] });
     expect(over.shared).toEqual([{ vault: v, error: "quota_exceeded" }]);
   });
 
@@ -792,12 +795,12 @@ describe("on this server", () => {
     }
   });
 
-  it("the migration adds the four tables, and applying twice is a no-op", () => {
+  it("the migration adds the five tables, and applying twice is a no-op", () => {
     const d = new Database(":memory:");
     expect(migrate(d, MIGRATIONS)).toContain("0012_shared_vaults.sql");
     expect(migrate(d, MIGRATIONS)).toEqual([]);
     const names = (d.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'shared_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(names).toEqual(["shared_invites", "shared_items", "shared_members", "shared_vaults"]);
+    expect(names).toEqual(["shared_invites", "shared_items", "shared_members", "shared_redeem_attempts", "shared_vaults"]);
     d.close();
   });
 });
