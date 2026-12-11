@@ -230,7 +230,10 @@ async function createInvite(req: Request, env: Env, rawVault: string): Promise<R
   const v = await env.DB.prepare("SELECT key_version FROM shared_vaults WHERE id = ?").bind(vault).first<{ key_version: number }>();
   if (!v) throw notFound();
   if (v.key_version !== keyVersion) throw new HttpError("rekey", 409, "The key changed, pull and try again");
-  throw new HttpError("invite_limit", 403, "This vault has as many waiting invites as it can");
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM shared_invites WHERE vault_id = ? AND expires_at > ?").bind(vault, created).first<{ n: number }>();
+  if ((n?.n ?? 0) >= SHARED_LIMITS.invitesPerVault) throw new HttpError("invite_limit", 403, "This vault has as many waiting invites as it can");
+  // Nothing explains the refusal: another request changed the vault in between.
+  throw new HttpError("conflict", 409, "Try again");
 }
 
 async function cancelInvite(req: Request, env: Env, rawId: string): Promise<Response> {
