@@ -2,21 +2,22 @@ import { BASE64_BLOB_RE, authenticate } from "./auth.ts";
 import { LIMIT_SQL, assertNotSuspended, type EffectiveLimits } from "./limits.ts";
 import { HttpError, json, readJSON } from "./http.ts";
 import type { Env } from "./index.ts";
+import { parseSharedPush, parseVaultsParam, pullShared, pushShared } from "./shared-vaults.ts";
 
-const PAGE = 500;
+export const PAGE = 500;
 const MAX_BLOB = 65_536;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const invalid = (msg: string) => new HttpError("invalid_request", 400, msg);
+export const invalid = (msg: string) => new HttpError("invalid_request", 400, msg);
 
-interface NewItem {
+export interface NewItem {
   id: string;
   deleted: boolean;
   blob: string | null;
   size: number;
 }
 
-function parseItems(body: unknown): NewItem[] {
+export function parseItems(body: unknown): NewItem[] {
   if (typeof body !== "object" || body === null || Array.isArray(body)) throw invalid("Invalid body");
   const raw = (body as Record<string, unknown>).items;
   if (!Array.isArray(raw)) throw invalid("items must be an array");
@@ -46,6 +47,11 @@ async function pull(req: Request, env: Env): Promise<Response> {
   const raw = new URL(req.url).searchParams.get("since") ?? "0";
   if (!/^\d{1,15}$/.test(raw)) throw invalid("since must be a non-negative integer");
   const since = Number(raw);
+  const params = new URL(req.url).searchParams;
+  // Only a request that names `vaults` (even empty) is answered about shared vaults; without it the answer is today's.
+  const named = params.getAll("vaults");
+  if (named.length > 1) throw invalid("vaults must be given once");
+  const asked = named.length === 1 ? parseVaultsParam(named[0]) : null;
   const { results } = await env.DB.prepare(
     "SELECT id, version, deleted, blob FROM items WHERE user_id = ? AND version > ? ORDER BY version LIMIT ?",
   )
@@ -53,7 +59,9 @@ async function pull(req: Request, env: Env): Promise<Response> {
     .all<{ id: string; version: number; deleted: number; blob: string | null }>();
   const hasMore = results.length > PAGE;
   const items = results.slice(0, PAGE).map((r) => ({ id: r.id, version: r.version, deleted: r.deleted === 1, blob: r.blob }));
-  return json({ items, cursor: items.length ? items[items.length - 1].version : since, hasMore });
+  const out = { items, cursor: items.length ? items[items.length - 1].version : since, hasMore };
+  if (asked === null) return json(out);
+  return json({ ...out, shared: await pullShared(env, a.userId, asked) });
 }
 
 const quotaExceeded = () => new HttpError("quota_exceeded", 413, "Sync storage is full");
@@ -117,14 +125,22 @@ export async function writeItems(env: Env, userId: string, items: NewItem[]) {
 async function push(req: Request, env: Env): Promise<Response> {
   const a = await authenticate(req, env);
   const limits = await assertNotSuspended(env, a.userId);
-  const items = parseItems(await readJSON(req));
+  const body = await readJSON(req);
+  const items = parseItems(body);
+  // Validated before anything is written: a bad `shared` part fails the whole request with 400.
+  const shared = Object.prototype.hasOwnProperty.call(body, "shared") ? parseSharedPush(body) : null;
+  let out: { versions: Record<string, number>; cursor: number };
   if (items.length === 0) {
     const u = await env.DB.prepare("SELECT cursor FROM users WHERE id = ?").bind(a.userId).first<{ cursor: number }>();
     if (!u) throw new HttpError("unauthorized", 401, "Missing or invalid token");
-    return json({ versions: {}, cursor: u.cursor });
+    out = { versions: {}, cursor: u.cursor };
+  } else {
+    // Personal items first, exactly as before: a failure here fails the request and nothing shared is written.
+    await checkQuota(env, a.userId, items, limits);
+    out = await writeItems(env, a.userId, items);
   }
-  await checkQuota(env, a.userId, items, limits);
-  return json(await writeItems(env, a.userId, items));
+  if (shared === null) return json(out);
+  return json({ ...out, shared: await pushShared(env, a.userId, shared) });
 }
 
 export async function syncRoutes(req: Request, env: Env): Promise<Response | null> {

@@ -10,6 +10,7 @@ import { keypageRoutes } from "./keypage.ts";
 import { joinRoutes } from "./web/join.ts";
 import { keysHost } from "./keys-host.ts";
 import { recoveryRoutes } from "./recovery.ts";
+import { sharedVaultRoutes } from "./shared-vaults.ts";
 import { sharingKeyRoutes } from "./sharing-key.ts";
 import { syncRoutes } from "./sync.ts";
 import { serveAsset, serveRootIcon } from "./web/assets.ts";
@@ -77,6 +78,8 @@ export function serverInfo(req: Request, env: Env) {
     approvals: true,
     /** The sharing key routes (`/v1/account/sharing-key`), so apps never probe a server that lacks them. */
     sharingKey: true,
+    /** Shared vault spaces in `/v1/sync` and `/v1/shared/vaults`, so apps never probe a server that lacks them. */
+    sharedVaults: true,
   };
 }
 
@@ -93,6 +96,7 @@ async function api(req: Request, env: Env): Promise<Response> {
     (await approvalRoutes(req, env)) ??
     (await panelRequestRoutes(req, env)) ??
     (await recoveryRoutes(req, env)) ??
+    (await sharedVaultRoutes(req, env)) ??
     (await syncRoutes(req, env)) ??
     (await keypageRoutes(req, env));
   if (res) return res;

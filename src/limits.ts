@@ -44,7 +44,28 @@ export const LIMIT_SQL = {
   devices: String(DEFAULT_LIMITS.devices),
 };
 
-export const suspendedError = () => new HttpError("account_suspended", 403, "This account is suspended");
+/**
+ * Shared vault limit defaults: each vault has its own budget (bytes are summed base64 blob lengths, items count
+ * tombstones), separate from every member's personal allowance. `vaultsPerAccount` counts vaults an account homes (never more than `vaultsPerRequest`, so a client can always list them all);
+ * `vaultsPerRequest` caps the vaults named in one sync request (`vaults=` or `shared`). The first three are the
+ * defaults for the settings shared_vault_bytes, shared_vault_items and shared_vaults_per_account.
+ */
+export const SHARED_LIMITS = { vaultBytes: 1_073_741_824, vaultItems: 100_000, vaultsPerAccount: 5, vaultsPerRequest: 20 };
+
+const setting = (key: string, fallback: number) => `COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '${key}'), ${fallback})`;
+const orNoLimit = (sql: string) => `(SELECT CASE WHEN b < 0 THEN 9007199254740991 ELSE b END FROM (SELECT ${sql} AS b))`;
+
+/**
+ * The shared vault limits as SQL expressions over `settings`, so the guards read them inside their own transaction
+ * (a change lands even mid-request). A negative budget (NO_LIMIT) means no limit.
+ */
+export const SHARED_LIMIT_SQL = {
+  vaultBytes: orNoLimit(setting("shared_vault_bytes", SHARED_LIMITS.vaultBytes)),
+  vaultItems: orNoLimit(setting("shared_vault_items", SHARED_LIMITS.vaultItems)),
+  vaultsPerAccount: `(SELECT MIN(${setting("shared_vaults_per_account", SHARED_LIMITS.vaultsPerAccount)}, ${SHARED_LIMITS.vaultsPerRequest}))`,
+};
+
+export const suspendedError =() => new HttpError("account_suspended", 403, "This account is suspended");
 
 export async function assertNotSuspended(env: Env, userId: string): Promise<EffectiveLimits> {
   const l = await effectiveLimits(env, userId);

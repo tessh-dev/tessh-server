@@ -30,7 +30,9 @@ export type ErrorCode =
   | "invite_invalid"
   | "cannot_remove_owner"
   | "code_required"
-  | "sharing_key_exists";
+  | "sharing_key_exists"
+  | "vault_exists"
+  | "shared_vault_limit";
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 

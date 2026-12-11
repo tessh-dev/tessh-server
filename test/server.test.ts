@@ -45,6 +45,13 @@ describe("node:http server", () => {
     expect(s.version).toMatch(/^\d+\.\d+\.\d+/);
   });
 
+  it("serverInfo_advertisesSharedVaults", async () => {
+    const s = (await (await fetch(`${api}/v1/server`)).json()) as Record<string, unknown>;
+    expect(s).toMatchObject({ sharingKey: true, sharedVaults: true });
+    const keys = Object.keys(s);
+    expect(keys.indexOf("sharedVaults")).toBe(keys.indexOf("sharingKey") + 1);
+  });
+
   it("server info says whether the owner still has to make a Tessh account", async () => {
     const info = async () => (await (await fetch(`${api}/v1/server`)).json()) as { ownerPending: boolean };
     expect((await info()).ownerPending).toBe(true);
