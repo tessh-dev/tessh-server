@@ -11,7 +11,7 @@ import { normalisePublicURL, type Signups } from "../config.ts";
 import { HttpError, MAX_BODY_BYTES, errorFrom, json } from "../http.ts";
 import type { Env } from "../index.ts";
 import { cancelInvite, createInvite, displayCode, listInvites } from "../invites.ts";
-import { LIMIT_SQL, NO_LIMIT } from "../limits.ts";
+import { LIMIT_SQL, NO_LIMIT, SHARED_LIMITS, SHARED_LIMIT_SQL } from "../limits.ts";
 import {
   changeOwnerPassword,
   checkWrite,
@@ -44,6 +44,7 @@ import {
   renderNotFound,
   renderOverview,
   renderSettings,
+  renderSharedVaults,
   renderTeam,
   type Health,
   type PanelContext,
@@ -222,6 +223,8 @@ function auditText(action: string, d: Record<string, unknown>): { text: string; 
       return { text: `You lifted ${name}'s suspension`, icon: "people" };
     case "remove":
       return { text: `You removed ${name}`, icon: "people" };
+    case "shared_vault_delete":
+      return { text: `You deleted the shared vault ${s("vault")}`, icon: "lock" };
     case "invite_create":
       return { text: `You made an invite for ${s("label")}`, icon: "mail" };
     case "invite_cancel":
@@ -235,6 +238,10 @@ function auditText(action: string, d: Record<string, unknown>): { text: string; 
           return { text: `Address changed to ${String(v)}`, icon: "gear" };
         case "signups":
           return { text: `Sign-ups changed to ${SIGNUPS_WORDS[v as Signups] ?? String(v)}`, icon: "gear" };
+        case "shared_vault_members":
+          return { text: `People per shared vault changed to ${String(v)}`, icon: "gear" };
+        case "shared_vaults_joined":
+          return { text: `Shared vaults per account changed to ${String(v)}`, icon: "gear" };
         case "default_bytes":
           return { text: `Storage per person changed to ${formatBytes(Number(v))}`, icon: "gear" };
       }
@@ -431,12 +438,52 @@ async function downloadBackup(req: Request, env: Env, actor: string, b: Record<s
   });
 }
 
+/** The effective shared vault limits the panel edits. With `asSettings`, keyed by setting name and as strings. */
+async function sharedSettings(env: Env, asSettings: true): Promise<{ shared_vault_members: string; shared_vaults_joined: string }>;
+async function sharedSettings(env: Env): Promise<{ members: number; joined: number }>;
+async function sharedSettings(env: Env, asSettings?: boolean): Promise<unknown> {
+  const r = await env.DB.prepare(`SELECT ${SHARED_LIMIT_SQL.vaultMembers} AS members, ${SHARED_LIMIT_SQL.vaultsJoined} AS joined`).first<{ members: number; joined: number }>();
+  const members = r?.members ?? SHARED_LIMITS.vaultMembers;
+  const joined = r?.joined ?? SHARED_LIMITS.vaultsJoined;
+  return asSettings ? { shared_vault_members: String(members), shared_vaults_joined: String(joined) } : { members, joined };
+}
+
+export interface SharedVaultRow {
+  /** The whole id; the panel shows its first 8 characters. */
+  id: string;
+  homeEmail: string;
+  people: number;
+  bytes: number;
+  items: number;
+}
+
+/** Every shared vault, newest first. Counts and sizes only: nothing a member put in one is readable here. */
+async function sharedVaults(env: Env): Promise<SharedVaultRow[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT v.id, u.email, v.bytes, v.item_count, (SELECT COUNT(*) FROM shared_members WHERE vault_id = v.id) AS people
+     FROM shared_vaults v LEFT JOIN users u ON u.id = v.home_user_id ORDER BY v.created_at DESC, v.id`,
+  ).all<{ id: string; email: string | null; bytes: number; item_count: number; people: number }>();
+  return results.map((r) => ({ id: r.id, homeEmail: r.email ?? "", people: r.people, bytes: r.bytes, items: r.item_count }));
+}
+
+async function deleteSharedVault(env: Env, actor: string, id: string): Promise<Response> {
+  if (!(await env.DB.prepare("SELECT 1 FROM shared_vaults WHERE id = ?").bind(id).first())) throw notFound("Shared vault not found");
+  await env.DB.batch([
+    ...["shared_items", "shared_invites", "shared_members"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE vault_id = ?`).bind(id)),
+    env.DB.prepare("DELETE FROM shared_vaults WHERE id = ?").bind(id),
+    audit(env, actor, "shared_vault_delete", null, { vault: id.slice(0, 8) }),
+  ]);
+  return json({ ok: true });
+}
+
 async function saveSettings(env: Env, actor: string, b: Record<string, unknown>): Promise<Response> {
   const fields: [string, SettingKey][] = [
     ["name", "name"],
     ["address", "public_url"],
     ["signups", "signups"],
     ["defaultBytes", "default_bytes"],
+    ["sharedVaultMembers", "shared_vault_members"],
+    ["sharedVaultsJoined", "shared_vaults_joined"],
   ];
   const given = fields.filter(([k]) => b[k] !== undefined);
   if (given.length === 0) throw invalid("Nothing to change");
@@ -465,6 +512,14 @@ async function saveSettings(env: Env, actor: string, b: Record<string, unknown>)
         if (v !== "open" && v !== "invite" && v !== "closed") throw invalid("Choose who can join");
         values.set(key, v);
         break;
+      case "shared_vault_members":
+      case "shared_vaults_joined": {
+        const max = key === "shared_vault_members" ? SHARED_LIMITS.vaultMembers : SHARED_LIMITS.vaultsJoined;
+        const n = typeof v === "string" && /^\d{1,3}$/.test(v.trim()) ? Number(v.trim()) : v;
+        if (!(typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n <= max)) throw invalid(`Choose a number from 1 to ${max}`);
+        values.set(key, String(n));
+        break;
+      }
       case "default_bytes":
         if (!(typeof v === "number" && Number.isSafeInteger(v) && (v === NO_LIMIT || v > 0))) throw invalid("Choose the storage per person");
         values.set(key, String(v));
@@ -477,6 +532,7 @@ async function saveSettings(env: Env, actor: string, b: Record<string, unknown>)
     public_url: env.PUBLIC_URL ?? "",
     signups: env.SIGNUPS,
     default_bytes: String(env.SETTINGS.defaultBytes),
+    ...(await sharedSettings(env, true)),
   };
   for (const [key, value] of values) {
     if (current[key] === value) continue;
@@ -497,6 +553,7 @@ async function api(req: Request, env: Env, path: string, url: URL): Promise<Resp
   if (m === "GET" || m === "HEAD") {
     if (path === "overview") return json(await overview(env, host));
     if (path === "team") return json({ people: await people(env, host) });
+    if (path === "shared-vaults") return json({ vaults: await sharedVaults(env) });
     if (path === "activity") return json({ events: await activity(env, await activityUser(env, url)) });
     throw notFound();
   }
@@ -513,6 +570,10 @@ async function api(req: Request, env: Env, path: string, url: URL): Promise<Resp
     if (r[2] === "suspend" && m === "POST") return setSuspended(env, actor, r[1], b);
     if (r[2] === undefined && m === "DELETE") return removePerson(env, actor, r[1]);
     throw notFound();
+  }
+  if ((r = /^shared-vaults\/([^/]+)$/.exec(path)) && m === "DELETE") {
+    if (!ID_RE.test(r[1])) throw notFound("Shared vault not found");
+    return deleteSharedVault(env, actor, r[1]);
   }
   if (path === "invites" && m === "POST") return newInvite(req, env, actor, b);
   if ((r = /^invites\/([^/]+)$/.exec(path)) && m === "DELETE") {
@@ -632,6 +693,7 @@ async function pages(req: Request, env: Env, path: string, url: URL): Promise<st
     if (!ID_RE.test(t[1]) || !list.some((p) => p.id === t[1])) throw notFound();
     return renderTeam(ctx, list, t[1]);
   }
+  if (path === "shared-vaults") return renderSharedVaults(ctx, await sharedVaults(env));
   if (path === "invites") return renderInvites(ctx, listInvites(env));
   if (path === "activity") {
     const user = await activityUser(env, url);
@@ -643,7 +705,7 @@ async function pages(req: Request, env: Env, path: string, url: URL): Promise<st
     const sessions = (await listOwnerSessions(env, tokenHash)).filter(
       (s) => now - Date.parse(s.last_seen_at) < SESSION_IDLE_MS && now - Date.parse(s.created_at) < SESSION_MAX_MS,
     );
-    return renderSettings(ctx, owner, sessions);
+    return renderSettings(ctx, owner, sessions, await sharedSettings(env));
   }
   if (path === "maintenance") return renderMaintenance(ctx, owner, health(env, origin));
   throw notFound();

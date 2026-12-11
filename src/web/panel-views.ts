@@ -2,11 +2,11 @@
 // dialogs and segmented controls. No inline scripts, styles or style attributes (the CSP forbids them).
 import type { Env } from "../index.ts";
 import type { InviteRow } from "../invites.ts";
-import { NO_LIMIT } from "../limits.ts";
+import { NO_LIMIT, SHARED_LIMITS } from "../limits.ts";
 import type { OwnerSessionInfo } from "../owner.ts";
 import { icons } from "./icons.ts";
 import { updateStatus, type Release, type UpdateStatus } from "../updates.ts";
-import type { ActivityEvent, Overview, Person } from "./panel.ts";
+import type { ActivityEvent, Overview, Person, SharedVaultRow } from "./panel.ts";
 import { MARK, connectBlock, esc, page, totpEnrol } from "./shell.ts";
 
 export interface PanelContext {
@@ -28,7 +28,7 @@ export interface Health {
   https: boolean;
 }
 
-type Section = "overview" | "devices" | "team" | "invites" | "activity" | "settings" | "maintenance";
+type Section = "overview" | "devices" | "team" | "invites" | "shared" | "activity" | "settings" | "maintenance";
 
 /** Just me: sign-ups are closed, so the panel is about the owner's own devices, not a team. */
 const isSolo = (env: Env) => env.SETTINGS.signups === "closed";
@@ -172,11 +172,12 @@ function layout(ctx: PanelContext, section: Section, head: { title: string; sub:
       count ? `<span class="ct">${count}</span>` : ""
     }</a>`;
   const items = isSolo(ctx.env)
-    ? [nav("overview", "/admin", icons.grid, "Overview"), nav("devices", "/admin/devices", icons.laptop, "Devices"), nav("activity", "/admin/activity", icons.list, "Activity")]
+    ? [nav("overview", "/admin", icons.grid, "Overview"), nav("devices", "/admin/devices", icons.laptop, "Devices"), nav("shared", "/admin/shared-vaults", icons.lock, "Shared vaults"), nav("activity", "/admin/activity", icons.list, "Activity")]
     : [
         nav("overview", "/admin", icons.grid, "Overview"),
         nav("team", "/admin/team", icons.people, "Team", ctx.counts.people),
         nav("invites", "/admin/invites", icons.mail, "Invites", ctx.counts.waiting),
+        nav("shared", "/admin/shared-vaults", icons.lock, "Shared vaults"),
         nav("activity", "/admin/activity", icons.list, "Activity"),
       ];
   const update = updateStatus(ctx.env);
@@ -405,7 +406,7 @@ function personRow(ctx: PanelContext, p: Person, open: boolean): string {
           path: `/admin/api/team/${p.id}`,
           tone: "danger",
           then: "/admin/team",
-          confirm: { title: `Remove ${p.name}?`, text: "Their account, devices and synced data are deleted from this server. This can't be undone.", ok: "Remove" },
+          confirm: { title: `Remove ${p.name}?`, text: "Their account, devices and synced data are deleted from this server, and so are the shared vaults they made, for everyone in them. This can't be undone.", ok: "Remove" },
         })}`;
   return `${head}<div class="sub2">${devices}<div class="row tools"><small>${esc(used)}${p.limit.custom ? "" : " (server default)"}</small><span class="r">${limitButton}${manage}</span></div>
 <div class="row tools"><a class="soft" href="/admin/activity?user=${esc(p.id)}">Activity for ${esc(p.name)}</a></div></div>`;
@@ -430,6 +431,29 @@ export function renderTeam(ctx: PanelContext, list: Person[], openId: string | n
   const inner = `<div class="rows">${rows}</div>
 <p class="cap note">${esc(PRIVACY)}</p>`;
   return layout(ctx, "team", { title: "Team", sub: esc(sub), extra: `<a class="btn primary sm" href="/admin/invites">${icons.plus}New invite</a>` }, inner, limitDialog(ctx));
+}
+
+export function renderSharedVaults(ctx: PanelContext, list: SharedVaultRow[]): string {
+  const sub = list.length ? plural(list.length, "shared vault", "shared vaults") : "No shared vaults yet";
+  const rows = list.length
+    ? list
+        .map(
+          (v) => `<div class="row"><div class="t"><b class="mono">${esc(v.id.slice(0, 8))}</b><small>${esc(v.homeEmail || "No home account")}</small></div><span class="r"><span class="hide-s">${esc(
+            plural(v.people, "person", "people"),
+          )}</span><span class="hide-s">${esc(formatBytes(v.bytes))}</span><span class="hide-s">${esc(plural(v.items, "item", "items"))}</span>${action("Delete", {
+            method: "DELETE",
+            path: `/admin/api/shared-vaults/${v.id}`,
+            tone: "danger",
+            then: "/admin/shared-vaults",
+            confirm: { title: "Delete this shared vault?", text: "Delete this shared vault for everyone in it? Its contents can't be recovered.", ok: "Delete" },
+          })}</span></div>`,
+        )
+        .join("")
+    : `<div class="row"><span class="empty">When someone makes a shared vault it shows up here. The panel lists size and people only, never what is inside.</span></div>`;
+  const head = list.length
+    ? `<div class="row calm"><div class="t"><small>Vault · Home account</small></div><span class="r"><span class="hide-s">People</span><span class="hide-s">Size</span><span class="hide-s">Items</span></span></div>`
+    : "";
+  return layout(ctx, "shared", { title: "Shared vaults", sub: esc(sub) }, `<div class="rows">${head}${rows}</div>\n<p class="cap note">${esc(PRIVACY)}</p>`);
 }
 
 export function renderInvites(ctx: PanelContext, inv: { waiting: InviteRow[]; used: InviteRow[] }): string {
@@ -550,7 +574,12 @@ ${serverRows(ctx)}
 </dialog>`;
 }
 
-export function renderSettings(ctx: PanelContext, owner: { kind: "account" | "legacy"; email: string; totp: boolean }, sessions: OwnerSessionInfo[]): string {
+export function renderSettings(
+  ctx: PanelContext,
+  owner: { kind: "account" | "legacy"; email: string; totp: boolean },
+  sessions: OwnerSessionInfo[],
+  shared: { members: number; joined: number },
+): string {
   // Kept in this browser only (theme.js); the server renders Dark and panel.js marks the saved choice.
   const appearance = seg(
     "theme",
@@ -578,6 +607,11 @@ export function renderSettings(ctx: PanelContext, owner: { kind: "account" | "le
   const inner = `<div class="h">Server</div>
 <div class="rows">
 ${serverRows(ctx)}
+</div>
+<div class="h">Shared vaults</div>
+<div class="rows">
+<div class="srow"><div><b>People per shared vault</b><small>1 to ${SHARED_LIMITS.vaultMembers}</small></div><input class="fieldi" data-setting="sharedVaultMembers" value="${shared.members}" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="People per shared vault"></div>
+<div class="srow"><div><b>Shared vaults per account</b><small>How many one person can be in, 1 to ${SHARED_LIMITS.vaultsJoined}</small></div><input class="fieldi" data-setting="sharedVaultsJoined" value="${shared.joined}" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="Shared vaults per account"></div>
 </div>
 <div class="h">You</div>
 <div class="rows">
