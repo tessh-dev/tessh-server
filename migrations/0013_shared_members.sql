@@ -4,7 +4,7 @@
 --   shared_members.join_key_version key version the member's join record is sealed with
 --   shared_members.invite_id        the invite the member redeemed
 --   shared_members.invite_sig       that invite's owner signature, copied when it is redeemed
---   shared_invites.invite_sig       the owner's signature over the invite (vault, invite id, role)
+--   shared_invites.invite_sig       the owner's owner signature over the invite
 --   shared_invites.created_at       when the invite was made (created_by holds the creating member id)
 --   shared_redeem_attempts          one row per preview or redeem attempt and subject ("u:<user id>" or "ip:<address>")
 ALTER TABLE shared_vaults ADD COLUMN handover_to TEXT;

@@ -2,9 +2,8 @@
 -- key version and budget (bytes and item_count are recomputed from shared_items on every write and checked by the
 -- quota_guard row against the shared_vault_bytes and shared_vault_items settings).
 -- Additive only: four new tables, nothing existing changes. Applied at start-up like every migration.
--- Dormant for now (created, never written beyond their defaults, read only to echo the defaults in the sync
--- answer): shared_vaults.rekey_needed, shared_vaults.members_version, shared_members.join_record,
--- shared_members.wrapped_key, shared_members.wrapped_key_version, and the whole shared_invites table.
+-- rekey_needed, members_version, join_record, wrapped_key, wrapped_key_version and shared_invites are written by the
+-- membership routes (migration 0013 adds the rest).
 -- shared_members.id is a random uuid: user ids never go on the wire.
 CREATE TABLE shared_vaults (
   id TEXT PRIMARY KEY,

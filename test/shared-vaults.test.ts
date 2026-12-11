@@ -26,7 +26,7 @@ async function makeVault(token: string, id = uuid()): Promise<string> {
   return id;
 }
 
-/** Rows for a second member are seeded straight into the database: no route can add one yet. */
+/** Rows for a second member are seeded straight into the database. */
 async function addMember(vault: string, userId: string, role: "owner" | "edit" | "view"): Promise<void> {
   await env.DB.prepare("INSERT INTO shared_members (id, vault_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)")
     .bind(uuid(), vault, userId, role, new Date().toISOString())

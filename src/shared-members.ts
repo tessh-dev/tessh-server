@@ -20,10 +20,10 @@ const forbidden = (msg: string) => new HttpError("forbidden", 403, msg);
 const notAvailable = () => new HttpError("not_available", 404, "This invite is not available");
 
 const MAX_PREVIEW = 4096;
-const MAX_KEY_BLOB = 8192;
+const MAX_KEY_BLOB = 32768;
 const MAX_JOIN_RECORD = 8192;
 const MAX_WRAPPED_KEY = 8192;
-const MAX_WRAPS = 100;
+const MAX_WRAPS = SHARED_LIMITS.vaultMembers;
 const HOUR = 60 * 60 * 1000;
 
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -49,7 +49,7 @@ interface MemberOut {
   memberId: string;
   email: string;
   role: string;
-  signerPublicKey: string;
+  signerPublicKey: string | null;
   sharingPublicKey: string | null;
   sharingKeySig: string | null;
   joinRecord: string | null;
@@ -98,7 +98,7 @@ export async function vaultExtras(
       memberId: r.id,
       email: r.email,
       role: r.role,
-      signerPublicKey: blob ? Buffer.from(blob.subarray(blob.length - 32)).toString("base64url") : "",
+      signerPublicKey: blob ? Buffer.from(blob.subarray(blob.length - 32)).toString("base64url") : null,
       sharingPublicKey: key.sharingPublicKey,
       sharingKeySig: key.sharingKeySig,
       joinRecord: r.join_record,
@@ -205,7 +205,9 @@ async function createInvite(req: Request, env: Env, rawVault: string): Promise<R
   const now = new Date();
   const created = now.toISOString();
   const expires = new Date(now.getTime() + SHARED_LIMITS.inviteLifetimeMs).toISOString();
-  const [ins] = await env.DB.batch([
+  const [, ins] = await env.DB.batch([
+    // Expired invites go on the way: they count for nothing and are never shown.
+    env.DB.prepare("DELETE FROM shared_invites WHERE vault_id = ? AND expires_at <= ?").bind(vault, created),
     env.DB.prepare(
       `INSERT INTO shared_invites (id, vault_id, role, redeem_hash, preview_blob, key_blob, key_version, expires_at, created_by, invite_sig, created_at)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
@@ -220,18 +222,18 @@ async function createInvite(req: Request, env: Env, rawVault: string): Promise<R
     ).bind(vault, id, created),
   ]);
   if (ins.meta.changes > 0) return json({ id, expiresAt: expires }, 201);
-  const same = await env.DB.prepare("SELECT vault_id, created_by, expires_at FROM shared_invites WHERE id = ?")
+  const same = await env.DB.prepare("SELECT vault_id, created_by, expires_at, redeem_hash FROM shared_invites WHERE id = ?")
     .bind(id)
-    .first<{ vault_id: string; created_by: string; expires_at: string }>();
+    .first<{ vault_id: string; created_by: string; expires_at: string; redeem_hash: string }>();
   if (same) {
-    if (same.vault_id === vault && same.created_by === me.memberId) return json({ id, expiresAt: same.expires_at });
+    if (same.vault_id === vault && same.created_by === me.memberId && same.redeem_hash === b.redeemHash) return json({ id, expiresAt: same.expires_at });
     throw new HttpError("invite_exists", 409, "That invite id is taken");
   }
   const v = await env.DB.prepare("SELECT key_version FROM shared_vaults WHERE id = ?").bind(vault).first<{ key_version: number }>();
   if (!v) throw notFound();
   if (v.key_version !== keyVersion) throw new HttpError("rekey", 409, "The key changed, pull and try again");
   const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM shared_invites WHERE vault_id = ? AND expires_at > ?").bind(vault, created).first<{ n: number }>();
-  if ((n?.n ?? 0) >= SHARED_LIMITS.invitesPerVault) throw new HttpError("invite_limit", 403, "This vault has as many waiting invites as it can");
+  if ((n?.n ?? 0) >= SHARED_LIMITS.invitesPerVault) throw new HttpError("invite_limit", 403, "This vault has as many waiting invites as it can", { limit: SHARED_LIMITS.invitesPerVault });
   // Nothing explains the refusal: another request changed the vault in between.
   throw new HttpError("conflict", 409, "Try again");
 }
@@ -320,10 +322,10 @@ async function redeemRefusal(env: Env, userId: string, inv: InviteRow, memberId:
     .first<{ already: number; key: string | null; people: number; max_people: number; joined: number; max_joined: number; taken: number }>();
   if (!r) return notAvailable();
   if (r.already) return new HttpError("already_member", 409, "You are already in this vault");
-  if (r.taken) return new HttpError("member_exists", 409, "That member id is taken");
   if (!r.key) return new HttpError("sharing_key_missing", 409, "Make your sharing key first");
   if (r.people >= r.max_people) return new HttpError("member_limit", 403, "This vault is full", { limit: r.max_people });
   if (r.joined >= r.max_joined) return new HttpError("joined_limit", 403, "This account is in as many shared vaults as it can be", { limit: r.max_joined });
+  if (r.taken) return new HttpError("member_exists", 409, "That member id is taken");
   return null;
 }
 
@@ -390,14 +392,20 @@ async function changeRole(req: Request, env: Env, rawVault: string, rawMember: s
   if (typeof b.role !== "string" || !ROLES.has(b.role)) throw bad("role must be owner, edit or view");
   if (t.home && b.role !== "owner") throw new HttpError("home_owner", 403, "The home member stays an owner");
   await env.DB.batch([
-    abortIf(env, "NOT EXISTS (SELECT 1 FROM shared_members WHERE id = ? AND role = 'owner')", me.memberId),
+    // Still an owner, and the target is not the home member being demoted, inside the transaction.
+    abortIf(
+      env,
+      `NOT EXISTS (SELECT 1 FROM shared_members WHERE id = ?1 AND role = 'owner')
+         OR (?3 <> 'owner' AND EXISTS (SELECT 1 FROM shared_members m JOIN shared_vaults v ON v.id = m.vault_id WHERE m.id = ?2 AND m.user_id = v.home_user_id))`,
+      me.memberId, t.id, b.role,
+    ),
     env.DB.prepare("UPDATE shared_members SET role = ? WHERE id = ? AND vault_id = ?").bind(b.role, t.id, vault),
     env.DB.prepare(
       `UPDATE shared_vaults SET members_version = members_version + 1,
          handover_to = CASE WHEN handover_to = ?2 AND ?3 <> 'owner' THEN NULL ELSE handover_to END WHERE id = ?1`,
     ).bind(vault, t.id, b.role),
   ]).catch((e) => {
-    if (guardTripped(e)) throw forbidden("Only an owner can change a role");
+    if (guardTripped(e)) throw forbidden("Only an owner can change a role, and the home member stays an owner");
     throw e;
   });
   return json({ memberId: t.id, role: b.role });
@@ -408,12 +416,19 @@ async function removeMember(req: Request, env: Env, rawVault: string, rawMember:
   const vault = uuidParam(rawVault);
   if (!vault) throw notFound();
   const me = await membership(env, a.userId, vault);
-  const t = await target(env, vault, uuidParam(rawMember));
-  if (t.id !== me.memberId && me.role !== "owner") throw forbidden("Only an owner can remove someone");
+  const mid = uuidParam(rawMember);
+  if (mid !== me.memberId && me.role !== "owner") throw forbidden("Only an owner can remove someone");
+  const t = await target(env, vault, mid);
   if (t.home) throw new HttpError("home_owner", 403, "The home member can't be removed or leave");
   await env.DB.batch([
     // Still a member, and still allowed to do this, inside the transaction.
-    abortIf(env, "NOT EXISTS (SELECT 1 FROM shared_members WHERE id = ?1 AND vault_id = ?2) OR NOT EXISTS (SELECT 1 FROM shared_members WHERE id = ?3 AND vault_id = ?2 AND (id = ?1 OR role = 'owner'))", t.id, vault, me.memberId),
+    abortIf(
+      env,
+      `NOT EXISTS (SELECT 1 FROM shared_members WHERE id = ?1 AND vault_id = ?2)
+         OR NOT EXISTS (SELECT 1 FROM shared_members WHERE id = ?3 AND vault_id = ?2 AND (id = ?1 OR role = 'owner'))
+         OR EXISTS (SELECT 1 FROM shared_members m JOIN shared_vaults v ON v.id = m.vault_id WHERE m.id = ?1 AND m.user_id = v.home_user_id)`,
+      t.id, vault, me.memberId,
+    ),
     env.DB.prepare(
       `UPDATE shared_vaults SET rekey_needed = 1, members_version = members_version + 1,
          handover_to = CASE WHEN handover_to = ?2 THEN NULL ELSE handover_to END WHERE id = ?1`,
@@ -472,8 +487,19 @@ async function rekey(req: Request, env: Env, rawVault: string): Promise<Response
       env.DB.prepare("DELETE FROM shared_invites WHERE vault_id = ?").bind(vault),
     ]);
   } catch (e) {
-    if (guardTripped(e)) throw new HttpError("rekey_conflict", 409, "The key already changed, pull and try again");
-    throw e;
+    if (!guardTripped(e)) throw e;
+    // Lost a race: say what changed.
+    const now = await env.DB.prepare(
+      `SELECT v.key_version, (SELECT role FROM shared_members WHERE id = ?2) AS role,
+              (SELECT COUNT(*) FROM shared_members WHERE vault_id = ?1 AND id IN (${ids.map((_, i) => `?${i + 3}`).join(",")})) AS listed
+       FROM shared_vaults v WHERE v.id = ?1`,
+    )
+      .bind(vault, me.memberId, ...ids)
+      .first<{ key_version: number; role: string | null; listed: number }>();
+    if (!now || now.role === null) throw notFound();
+    if (now.role !== "owner") throw forbidden("Only an owner can change the key");
+    if (now.key_version !== from) throw new HttpError("rekey_conflict", 409, "The key already changed, pull and try again");
+    throw new HttpError("unknown_member", 400, "A wrapped key is for someone who is not in this vault");
   }
   return json({ keyVersion: to });
 }
@@ -490,13 +516,14 @@ async function offerHandover(req: Request, env: Env, rawVault: string): Promise<
   const t = await target(env, vault, uuidField(b.memberId, "memberId"));
   if (t.id === me.memberId) throw bad("Choose someone else");
   if (t.role !== "owner") throw new HttpError("not_owner", 403, "Only an owner can take over a vault");
-  await env.DB.batch([
+  const res = await env.DB.batch([
     abortIf(env, "NOT EXISTS (SELECT 1 FROM shared_members WHERE id = ?1 AND vault_id = ?2 AND role = 'owner')", t.id, vault),
     env.DB.prepare("UPDATE shared_vaults SET handover_to = ?2, members_version = members_version + 1 WHERE id = ?1 AND home_user_id = ?3").bind(vault, t.id, a.userId),
   ]).catch((e) => {
     if (guardTripped(e)) throw new HttpError("not_owner", 403, "Only an owner can take over a vault");
     throw e;
   });
+  if (res[1].meta.changes === 0) throw forbidden("Only the home member can hand over a vault");
   return new Response(null, { status: 204 });
 }
 

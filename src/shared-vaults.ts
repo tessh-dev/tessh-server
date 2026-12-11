@@ -16,6 +16,10 @@ import { type NewItem, PAGE, UUID, invalid, parseItems } from "./sync.ts";
 
 const NUM = /^\d{1,15}$/;
 
+/** Roster versions kept per vault, and how many times the live-item limit a vault may hold in rows (tombstones included). */
+const ROSTER_VERSIONS_KEPT = 100;
+const TOTAL_ROW_FACTOR = 3;
+
 const notFound = () => new HttpError("not_found", 404, "No such shared vault");
 
 export interface SharedVaultAnswer extends VaultExtras {
@@ -208,6 +212,11 @@ async function writeEntry(env: Env, userId: string, e: { vault: string; keyVersi
           env.DB.prepare(
             "INSERT INTO shared_roster_versions (vault_id, version, roster, key_version) SELECT id, members_version, ?2, ?3 FROM shared_vaults WHERE id = ?1",
           ).bind(e.vault, rosterBlob, e.keyVersion),
+          // Only the newest 100 versions are kept.
+          env.DB.prepare(
+            `DELETE FROM shared_roster_versions WHERE vault_id = ?1 AND version < (
+               SELECT MIN(version) FROM (SELECT version FROM shared_roster_versions WHERE vault_id = ?1 ORDER BY version DESC LIMIT ${ROSTER_VERSIONS_KEPT}))`,
+          ).bind(e.vault),
         ]),
     env.DB.prepare(
       `UPDATE shared_vaults SET bytes = (SELECT COALESCE(SUM(size), 0) FROM shared_items WHERE vault_id = ?1),
@@ -215,7 +224,8 @@ async function writeEntry(env: Env, userId: string, e: { vault: string; keyVersi
     ).bind(e.vault),
     env.DB.prepare(
       `INSERT INTO quota_guard (ok) SELECT 0 FROM shared_vaults WHERE id = ?1
-         AND (bytes > ${SHARED_LIMIT_SQL.vaultBytes} OR item_count > ${SHARED_LIMIT_SQL.vaultItems})`,
+         AND (bytes > ${SHARED_LIMIT_SQL.vaultBytes} OR item_count > ${SHARED_LIMIT_SQL.vaultItems}
+           OR (SELECT COUNT(*) FROM shared_items WHERE vault_id = ?1) > ${TOTAL_ROW_FACTOR} * ${SHARED_LIMIT_SQL.vaultItems})`,
     ).bind(e.vault),
   ];
   let res;
@@ -261,6 +271,7 @@ async function createVault(req: Request, env: Env): Promise<Response> {
     env.DB.prepare(
       `INSERT INTO shared_vaults (id, home_user_id, created_at) SELECT ?2, ?1, ?3
        WHERE (SELECT COUNT(*) FROM shared_vaults WHERE home_user_id = ?1) < ${SHARED_LIMIT_SQL.vaultsPerAccount}
+         AND (SELECT COUNT(*) FROM shared_members WHERE user_id = ?1) < ${SHARED_LIMIT_SQL.vaultsJoined}
          AND NOT EXISTS (SELECT 1 FROM shared_vaults WHERE id = ?2)`,
     ).bind(a.userId, id, now),
     env.DB.prepare(
@@ -276,7 +287,13 @@ async function createVault(req: Request, env: Env): Promise<Response> {
     .bind(id, a.userId)
     .first<{ home_user_id: string; key_version: number; member_id: string | null; role: string | null }>();
   if (!r) {
-    const l = await env.DB.prepare(`SELECT ${SHARED_LIMIT_SQL.vaultsPerAccount} AS n`).first<{ n: number }>();
+    const l = await env.DB.prepare(
+      `SELECT ${SHARED_LIMIT_SQL.vaultsPerAccount} AS n, (SELECT COUNT(*) FROM shared_vaults WHERE home_user_id = ?1) AS homed,
+              ${SHARED_LIMIT_SQL.vaultsJoined} AS joined_max`,
+    )
+      .bind(a.userId)
+      .first<{ n: number; homed: number; joined_max: number }>();
+    if (l && l.homed < l.n) throw new HttpError("joined_limit", 403, "This account is in as many shared vaults as it can be", { limit: l.joined_max });
     throw new HttpError("shared_vault_limit", 403, "This account has made as many shared vaults as it can", { limit: l?.n ?? SHARED_LIMITS.vaultsPerAccount });
   }
   if (r.home_user_id !== a.userId || r.member_id === null || r.role !== "owner") {
@@ -323,6 +340,8 @@ export function deleteHomedVaultsStatements(env: Env, userId: string): Statement
          handover_to = CASE WHEN handover_to IN (SELECT id FROM shared_members WHERE user_id = ?1) THEN NULL ELSE handover_to END
        WHERE id IN (SELECT vault_id FROM shared_members WHERE user_id = ?1)`,
     ).bind(userId),
+    env.DB.prepare("DELETE FROM shared_invites WHERE vault_id IN (SELECT vault_id FROM shared_members WHERE user_id = ?)").bind(userId),
+    env.DB.prepare("DELETE FROM shared_redeem_attempts WHERE subject = ?").bind(`u:${userId}`),
     env.DB.prepare("DELETE FROM shared_members WHERE user_id = ?").bind(userId),
   ];
 }

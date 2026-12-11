@@ -287,3 +287,53 @@ describe("shared members: roster versions", () => {
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM shared_roster_versions WHERE vault_id = ?").bind(v).first<Json>()).n).toBe(0);
   });
 });
+
+describe("shared members: bounds", () => {
+  it("keyBlob_acceptsAWholeRosterSized25MemberBlob", async () => {
+    const owner = await user();
+    const v = await makeVault(owner);
+    const big = "QUJD".repeat(3000);
+    const ok = await call("POST", `/v1/shared/vaults/${v}/invites`, { id: uuid(), role: "edit", redeemHash: hashOf(token()), previewBlob: "QUJD", keyBlob: big, keyVersion: 1, inviteSig: SIG }, owner.token);
+    expect(ok.status).toBe(201);
+    const over = await call("POST", `/v1/shared/vaults/${v}/invites`, { id: uuid(), role: "edit", redeemHash: hashOf(token()), previewBlob: "QUJD", keyBlob: "QUJD".repeat(8200), keyVersion: 1, inviteSig: SIG }, owner.token);
+    expect(over.status).toBe(400);
+  });
+
+  it("create_refusedWhenTheAccountIsAlreadyInTwentyVaults", async () => {
+    const busy = await user();
+    for (let i = 0; i < 20; i++) {
+      const other = uuid();
+      await env.DB.prepare("INSERT INTO shared_vaults (id, home_user_id, created_at) VALUES (?, ?, ?)").bind(other, uuid(), new Date().toISOString()).run();
+      await env.DB.prepare("INSERT INTO shared_members (id, vault_id, user_id, role, created_at) VALUES (?, ?, ?, 'view', ?)").bind(uuid(), other, busy.userId, new Date().toISOString()).run();
+    }
+    const res = await call("POST", "/v1/shared/vaults", { id: uuid() }, busy.token);
+    expect([res.status, ((await res.json()) as Json).error]).toEqual([403, "joined_limit"]);
+  });
+
+  it("rosterHistory_keepsTheNewest100", async () => {
+    const owner = await user();
+    const v = await makeVault(owner);
+    const { rosterItemId } = await import("../src/shared-vaults.ts");
+    const rosterId = await rosterItemId(v);
+    for (let i = 0; i < 102; i++) {
+      await call("POST", "/v1/sync", { items: [], shared: [{ vault: v, keyVersion: 1, items: [{ id: rosterId, deleted: false, blob: "QUFB" }] }] }, owner.token);
+    }
+    const r = await env.DB.prepare("SELECT COUNT(*) AS n, MIN(version) AS lo, MAX(version) AS hi FROM shared_roster_versions WHERE vault_id = ?").bind(v).first<Json>();
+    expect(r).toEqual({ n: 100, lo: 4, hi: 103 });
+  });
+
+  it("totalRows_tombstonesStopAtThreeTimesTheItemLimit", async () => {
+    const owner = await user();
+    const v = await makeVault(owner);
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('shared_vault_items', '2') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
+    try {
+      const tombs = (n: number) => Array.from({ length: n }, () => ({ id: uuid(), deleted: true, blob: null }));
+      const push = async (n: number) =>
+        (((await (await call("POST", "/v1/sync", { items: [], shared: [{ vault: v, keyVersion: 1, items: tombs(n) }] }, owner.token)).json()) as Json).shared[0]);
+      expect((await push(6)).cursor).toBe(6);
+      expect((await push(1)).error).toBe("quota_exceeded");
+    } finally {
+      await env.DB.prepare("DELETE FROM settings WHERE key = 'shared_vault_items'").run();
+    }
+  });
+});
