@@ -32,7 +32,21 @@ export type ErrorCode =
   | "code_required"
   | "sharing_key_exists"
   | "vault_exists"
-  | "shared_vault_limit";
+  | "shared_vault_limit"
+  | "bad_request"
+  | "not_available"
+  | "already_member"
+  | "member_exists"
+  | "sharing_key_missing"
+  | "member_limit"
+  | "joined_limit"
+  | "invite_limit"
+  | "invite_exists"
+  | "rekey"
+  | "rekey_conflict"
+  | "unknown_member"
+  | "home_owner"
+  | "not_owner";
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 

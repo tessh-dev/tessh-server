@@ -50,7 +50,21 @@ export const LIMIT_SQL = {
  * `vaultsPerRequest` caps the vaults named in one sync request (`vaults=` or `shared`). The first three are the
  * defaults for the settings shared_vault_bytes, shared_vault_items and shared_vaults_per_account.
  */
-export const SHARED_LIMITS = { vaultBytes: 1_073_741_824, vaultItems: 100_000, vaultsPerAccount: 5, vaultsPerRequest: 20 };
+export const SHARED_LIMITS = {
+  vaultBytes: 1_073_741_824,
+  vaultItems: 100_000,
+  vaultsPerAccount: 5,
+  vaultsPerRequest: 20,
+  /** People in one vault, and vaults one account is in (homed ones included). Settings can lower them, never raise them. */
+  vaultMembers: 25,
+  vaultsJoined: 20,
+  /** Unused invites per vault, and how long an invite lasts. */
+  invitesPerVault: 10,
+  inviteLifetimeMs: 7 * 24 * 60 * 60 * 1000,
+  /** Preview and redeem attempts per hour. */
+  attemptsPerAccount: 10,
+  attemptsPerAddress: 30,
+};
 
 const setting = (key: string, fallback: number) => `COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '${key}'), ${fallback})`;
 const orNoLimit = (sql: string) => `(SELECT CASE WHEN b < 0 THEN 9007199254740991 ELSE b END FROM (SELECT ${sql} AS b))`;
@@ -63,6 +77,8 @@ export const SHARED_LIMIT_SQL = {
   vaultBytes: orNoLimit(setting("shared_vault_bytes", SHARED_LIMITS.vaultBytes)),
   vaultItems: orNoLimit(setting("shared_vault_items", SHARED_LIMITS.vaultItems)),
   vaultsPerAccount: `(SELECT MIN(${setting("shared_vaults_per_account", SHARED_LIMITS.vaultsPerAccount)}, ${SHARED_LIMITS.vaultsPerRequest}))`,
+  vaultMembers: `(SELECT MIN(${setting("shared_vault_members", SHARED_LIMITS.vaultMembers)}, ${SHARED_LIMITS.vaultMembers}))`,
+  vaultsJoined: `(SELECT MIN(${setting("shared_vaults_joined", SHARED_LIMITS.vaultsJoined)}, ${SHARED_LIMITS.vaultsJoined}))`,
 };
 
 export const suspendedError =() => new HttpError("account_suspended", 403, "This account is suspended");

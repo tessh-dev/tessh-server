@@ -53,7 +53,7 @@ beforeEach(() => resetOwnerAttempts());
 
 describe("panel sign-in", () => {
   it("not signed in: pages go to the sign-in page, the API is 401", async () => {
-    for (const path of ["/admin", "/admin/devices", "/admin/team", "/admin/invites", "/admin/activity", "/admin/settings", "/admin/maintenance", `/admin/team/${uuid()}`]) {
+    for (const path of ["/admin", "/admin/devices", "/admin/team", "/admin/invites", "/admin/shared-vaults", "/admin/activity", "/admin/settings", "/admin/maintenance", `/admin/team/${uuid()}`]) {
       const res = await panel("GET", path, undefined, { cookie: null });
       expect([res.status, res.headers.get("location")], path).toEqual([302, "/admin/login"]);
     }
@@ -165,13 +165,29 @@ describe("panel layout by mode", () => {
     }
   }
 
+  it("lists shared vaults, deletes one, and saves the shared vault limits", async () => {
+    const { token } = await registerUser("panel-sv@x.com");
+    const id = uuid();
+    expect((await call("POST", "/v1/shared/vaults", { id }, token)).status).toBe(201);
+    const page = await (await panel("GET", "/admin/shared-vaults")).text();
+    expect(page).toContain(id.slice(0, 8));
+    expect(page).toContain("panel-sv@x.com");
+    expect(page).toContain("Delete this shared vault for everyone in it? Its contents can&#39;t be recovered.");
+    expect((await panel("DELETE", `/admin/api/shared-vaults/${id}`)).status).toBe(200);
+    expect(await env.DB.prepare("SELECT 1 FROM shared_vaults WHERE id = ?").bind(id).first()).toBeNull();
+    expect((await panel("DELETE", `/admin/api/shared-vaults/${id}`)).status).toBe(404);
+    expect((await panel("POST", "/admin/api/settings", { sharedVaultMembers: "7", sharedVaultsJoined: 12 })).status).toBe(200);
+    expect((await panel("POST", "/admin/api/settings", { sharedVaultMembers: 26 })).status).toBe(400);
+    expect(await (await panel("GET", "/admin/settings")).text()).toContain('data-setting="sharedVaultMembers" value="7"');
+  });
+
   it("Just me shows Devices and hides Team and Invites; a team server is the other way round", async () => {
     const solo = await asSolo(async () => (await panel("GET", "/admin")).text());
-    expect(nav(solo)).toEqual(["/admin", "/admin/devices", "/admin/activity", "/admin/settings", "/admin/maintenance"]);
+    expect(nav(solo)).toEqual(["/admin", "/admin/devices", "/admin/shared-vaults", "/admin/activity", "/admin/settings", "/admin/maintenance"]);
     expect(solo).toContain('<div class="grp">Server</div>');
     expect(solo).toMatch(/<p>Just you · <span class="mono">keys\.test<\/span><\/p>/);
     const team = await (await panel("GET", "/admin")).text();
-    expect(nav(team)).toEqual(["/admin", "/admin/team", "/admin/invites", "/admin/activity", "/admin/settings", "/admin/maintenance"]);
+    expect(nav(team)).toEqual(["/admin", "/admin/team", "/admin/invites", "/admin/shared-vaults", "/admin/activity", "/admin/settings", "/admin/maintenance"]);
     expect(team).toMatch(/<p>\d+ (person|people) · <span class="mono">keys\.test<\/span><\/p>/);
   });
 
@@ -516,7 +532,7 @@ describe("panel API", () => {
     const u = await env.DB.prepare("SELECT auth_hash, salt, wrapped_vault_key, encrypted_signing_key, recovery_hash FROM users WHERE id = ?")
       .bind(userId)
       .first<Record<string, string>>();
-    const paths = ["/admin/api/overview", "/admin/api/team", "/admin/api/activity", `/admin/api/activity?user=${userId}`, "/admin", "/admin/devices", "/admin/team", `/admin/team/${userId}`, "/admin/invites", "/admin/activity", "/admin/settings", "/admin/maintenance"];
+    const paths = ["/admin/api/overview", "/admin/api/team", "/admin/api/activity", `/admin/api/activity?user=${userId}`, "/admin", "/admin/devices", "/admin/team", `/admin/team/${userId}`, "/admin/invites", "/admin/shared-vaults", "/admin/activity", "/admin/settings", "/admin/maintenance"];
     for (const p of paths) {
       const res = await panel("GET", p);
       expect(res.status, p).toBe(200);
