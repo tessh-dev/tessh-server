@@ -263,3 +263,26 @@ describe("shared members: hand over", () => {
     expect((await call("DELETE", `/v1/shared/vaults/${v}/members/${homeId}`, undefined, home.token)).status).toBe(204);
   });
 });
+
+describe("shared members: roster versions", () => {
+  it("rosterChain_sendsEveryMissedVersionInOrder_nonMemberGetsNothing", async () => {
+    const owner = await user(), stranger = await user();
+    const v = await makeVault(owner);
+    const { rosterItemId } = await import("../src/shared-vaults.ts");
+    const rosterId = await rosterItemId(v);
+    const blobs = ["QUFB", "QkJC", "Q0ND"];
+    for (const blob of blobs) {
+      const res = (await (await call("POST", "/v1/sync", { items: [], shared: [{ vault: v, keyVersion: 1, items: [{ id: rosterId, deleted: false, blob }] }] }, owner.token)).json()) as Json;
+      expect(res.shared[0].cursor).toBeGreaterThan(0);
+    }
+    const all = (await pullVaults(owner, `${v}:0:0`)).vaults[0];
+    expect(all.rosterChain.map((r: Json) => [r.version, r.roster])).toEqual([[2, "QUFB"], [3, "QkJC"], [4, "Q0ND"]]);
+    expect(Object.keys(all.rosterChain[0])).toEqual(["version", "roster", "sig"]);
+    const behind = (await pullVaults(owner, `${v}:3:2`)).vaults[0];
+    expect(behind.rosterChain.map((r: Json) => r.version)).toEqual([3, 4]);
+    expect((await pullVaults(owner, `${v}:3:4`)).vaults[0].rosterChain).toBeUndefined();
+    expect(await pullVaults(stranger, `${v}:0:0`)).toEqual({ vaults: [], gone: [v] });
+    await call("DELETE", `/v1/shared/vaults/${v}`, undefined, owner.token);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM shared_roster_versions WHERE vault_id = ?").bind(v).first<Json>()).n).toBe(0);
+  });
+});

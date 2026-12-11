@@ -40,6 +40,8 @@ export interface VaultExtras {
   wrappedKey: string | null;
   wrappedKeyVersion: number | null;
   members?: MemberOut[];
+  /** Every roster version above the one the device holds, ascending, at most 50; sent with `members`. */
+  rosterChain?: { version: number; roster: string; sig: string }[];
   invites?: { id: string; role: string; expiresAt: string; createdBy: string }[];
 }
 
@@ -105,6 +107,12 @@ export async function vaultExtras(
       inviteSig: r.invite_sig,
     };
   });
+  const chain = await env.DB.prepare(
+    "SELECT version, roster, sig FROM shared_roster_versions WHERE vault_id = ? AND version > ? ORDER BY version LIMIT 50",
+  )
+    .bind(v.id, asked?.membersVersion ?? 0)
+    .all<{ version: number; roster: string; sig: string }>();
+  out.rosterChain = chain.results;
   if (isOwner) {
     const inv = await env.DB.prepare(
       "SELECT id, role, expires_at, created_by FROM shared_invites WHERE vault_id = ? AND expires_at > ? ORDER BY expires_at, id",

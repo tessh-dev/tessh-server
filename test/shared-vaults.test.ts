@@ -652,7 +652,7 @@ describe("shared vaults: follow-ups", () => {
     const r = await pullShared(c.env, userId, []);
     // Membership + v1 + v2; v3 is reported from its cursor without a rows query. Unlisted vaults also read their
     // members and invites (2 each).
-    expect(c.counter.statements).toBe(9);
+    expect(c.counter.statements).toBe(12);
     expect(r.vaults.map((x) => [x.items.length, x.cursor, x.hasMore])).toEqual([[400, 400, false], [100, 100, true], [0, 0, true]]);
     const r2 = await pullShared(env as any, userId, [
       { id: v1, cursor: 400, membersVersion: 1 }, { id: v2, cursor: 100, membersVersion: 1 }, { id: v3, cursor: 0, membersVersion: 1 },
@@ -800,7 +800,7 @@ describe("on this server", () => {
     expect(migrate(d, MIGRATIONS)).toContain("0012_shared_vaults.sql");
     expect(migrate(d, MIGRATIONS)).toEqual([]);
     const names = (d.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'shared_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(names).toEqual(["shared_invites", "shared_items", "shared_members", "shared_redeem_attempts", "shared_vaults"]);
+    expect(names).toEqual(["shared_invites", "shared_items", "shared_members", "shared_redeem_attempts", "shared_roster_versions", "shared_vaults"]);
     d.close();
   });
 });

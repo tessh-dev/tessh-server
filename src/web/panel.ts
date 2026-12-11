@@ -469,7 +469,7 @@ async function sharedVaults(env: Env): Promise<SharedVaultRow[]> {
 async function deleteSharedVault(env: Env, actor: string, id: string): Promise<Response> {
   if (!(await env.DB.prepare("SELECT 1 FROM shared_vaults WHERE id = ?").bind(id).first())) throw notFound("Shared vault not found");
   await env.DB.batch([
-    ...["shared_items", "shared_invites", "shared_members"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE vault_id = ?`).bind(id)),
+    ...["shared_items", "shared_invites", "shared_roster_versions", "shared_members"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE vault_id = ?`).bind(id)),
     env.DB.prepare("DELETE FROM shared_vaults WHERE id = ?").bind(id),
     audit(env, actor, "shared_vault_delete", null, { vault: id.slice(0, 8) }),
   ]);

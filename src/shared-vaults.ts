@@ -183,6 +183,7 @@ async function emptyEntry(env: Env, userId: string, vault: string): Promise<Entr
 async function writeEntry(env: Env, userId: string, e: { vault: string; keyVersion: number; items: NewItem[] }): Promise<EntryResult> {
   const n = e.items.length;
   const roster = await rosterItemId(e.vault);
+  const rosterBlob = e.items.find((it) => it.id === roster && !it.deleted && it.blob)?.blob ?? null;
   // The roster row and the vault row itself are the owners' to write.
   const touchesRoster = e.items.some((it) => it.id === roster || it.id === e.vault) ? 1 : 0;
   // Limits come from settings (SHARED_LIMIT_SQL), read by the guard inside the same transaction.
@@ -199,6 +200,15 @@ async function writeEntry(env: Env, userId: string, e: { vault: string; keyVersi
            blob = excluded.blob, size = excluded.size, key_version = excluded.key_version`,
       ).bind(e.vault, e.keyVersion, userId, touchesRoster, it.id, n - 1 - i, it.deleted ? 1 : 0, it.blob, it.size),
     ),
+    // A roster write is a membership change: bump the version and keep the roster under it, in this transaction.
+    ...(rosterBlob === null
+      ? []
+      : [
+          env.DB.prepare("UPDATE shared_vaults SET members_version = members_version + 1 WHERE id = ?").bind(e.vault),
+          env.DB.prepare(
+            "INSERT INTO shared_roster_versions (vault_id, version, roster, sig) SELECT id, members_version, ?2, '' FROM shared_vaults WHERE id = ?1",
+          ).bind(e.vault, rosterBlob),
+        ]),
     env.DB.prepare(
       `UPDATE shared_vaults SET bytes = (SELECT COALESCE(SUM(size), 0) FROM shared_items WHERE vault_id = ?1),
          item_count = (SELECT COUNT(*) FROM shared_items WHERE vault_id = ?1 AND deleted = 0) WHERE id = ?1`,
@@ -288,7 +298,7 @@ async function deleteVault(req: Request, env: Env, raw: string): Promise<Respons
       env.DB.prepare(
         "INSERT INTO quota_guard (ok) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM shared_members WHERE vault_id = ? AND user_id = ? AND role = 'owner')",
       ).bind(id, a.userId),
-      ...["shared_items", "shared_invites", "shared_members"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE vault_id = ?`).bind(id)),
+      ...["shared_items", "shared_invites", "shared_roster_versions", "shared_members"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE vault_id = ?`).bind(id)),
       env.DB.prepare("DELETE FROM shared_vaults WHERE id = ?").bind(id),
     ]);
   } catch (e) {
@@ -303,7 +313,7 @@ async function deleteVault(req: Request, env: Env, raw: string): Promise<Respons
 export function deleteHomedVaultsStatements(env: Env, userId: string): Statement[] {
   const homed = "SELECT id FROM shared_vaults WHERE home_user_id = ?";
   return [
-    ...["shared_items", "shared_invites", "shared_members"].map((t) =>
+    ...["shared_items", "shared_invites", "shared_roster_versions", "shared_members"].map((t) =>
       env.DB.prepare(`DELETE FROM ${t} WHERE vault_id IN (${homed})`).bind(userId),
     ),
     env.DB.prepare("DELETE FROM shared_vaults WHERE home_user_id = ?").bind(userId),

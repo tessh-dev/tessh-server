@@ -20,5 +20,15 @@ CREATE TABLE shared_redeem_attempts (
 );
 CREATE INDEX shared_redeem_attempts_subject ON shared_redeem_attempts (subject, at);
 
+-- Every version of a vault's roster, kept so a device that missed several can be sent each step in order.
+-- version is the vault's members_version when the roster row was written; roster is that row's sealed blob as stored.
+CREATE TABLE shared_roster_versions (
+  vault_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  roster TEXT NOT NULL,
+  sig TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (vault_id, version)
+);
+
 -- item_count now counts live rows only (tombstones no longer count toward a vault's item budget).
 UPDATE shared_vaults SET item_count = (SELECT COUNT(*) FROM shared_items WHERE vault_id = shared_vaults.id AND deleted = 0);
