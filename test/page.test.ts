@@ -40,6 +40,21 @@ describe("key page HTML", () => {
     expect(html).not.toContain('<div class="revoked">');
   });
 
+  it("labels a Security key from its sk- type and counts it", () => {
+    const keys = [
+      key("tessh-yk", "sk-ssh-ed25519@openssh.com", "security"),
+      key("tessh-yk2", "sk-ecdsa-sha2-nistp256@openssh.com", "security"),
+      key("tessh-ed", "ssh-ed25519", "synced"),
+    ];
+    const html = renderPage({ ...base, keys });
+    expect(html).toContain('<span class="kname">Security key</span><span class="kind hw">Ed25519-SK</span>');
+    expect(html).toContain('<span class="kname">Security key</span><span class="kind hw">ECDSA-SK</span>');
+    expect(html).toContain("2 Security</span>");
+    expect(html).toContain("1 Synced</span>");
+    expect(html).toContain("What is a Device key?");
+    expect(html).toContain("<b>Security key</b>");
+  });
+
   it("empty state has no install card but keeps the FAQ", () => {
     const html = renderPage({ ...base, keys: [], revokedCount: 2 });
     expect(html).toContain("No keys yet");

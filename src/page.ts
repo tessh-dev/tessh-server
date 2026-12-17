@@ -43,14 +43,22 @@ const copyBtn = (text: string, label: string, ghost = false) =>
 
 type Kind = { hw: boolean; label: string; icon: string };
 
-/** Device keys are P-256 keys made in a device's security chip; Synced and Standard keys are Ed25519 or RSA. */
+/** Device keys are P-256 keys made in a device's security chip; Security keys are FIDO2 tokens; Synced and Standard
+ *  keys are Ed25519 or RSA. */
 function kindOf(kind: KeyKind): Kind {
   if (kind === "device") return { hw: true, label: "Device key", icon: I.chip };
+  if (kind === "security") return { hw: true, label: "Security key", icon: I.key };
   return { hw: false, label: kind === "synced" ? "Synced key" : "Standard key", icon: I.key };
 }
 
-const algorithm = (type: string) =>
-  type === "ssh-ed25519" ? "Ed25519" : type === "ssh-rsa" ? "RSA" : type === "ecdsa-sha2-nistp256" ? "ECDSA P-256" : type;
+const ALGORITHMS: Record<string, string> = {
+  "ssh-ed25519": "Ed25519",
+  "ssh-rsa": "RSA",
+  "ecdsa-sha2-nistp256": "ECDSA P-256",
+  "sk-ssh-ed25519@openssh.com": "Ed25519-SK",
+  "sk-ecdsa-sha2-nistp256@openssh.com": "ECDSA-SK",
+};
+const algorithm = (type: string) => ALGORITHMS[type] ?? type;
 
 /** One key as the public page shows it: no device name or label, only what's here. */
 export interface PublicKey {
@@ -358,12 +366,13 @@ function faq(u: string, host: string, origin: string, base: string, exampleKey: 
     )}
     ${q(
       "Where do these keys come from?",
-      `<p>Each key was made in Tessh on one of ${u}'s devices. Only the public half is published. The private half never leaves the device.</p>`,
+      `<p>Each key was made in Tessh on one of ${u}'s devices, or is a security key ${u} added. Only the public half is published. The private half never leaves the device.</p>`,
     )}
     ${q(
       "What is a Device key?",
       `<p>A key made in the device's security chip (the Secure Enclave in a Mac or iPhone). It <b>never leaves the device</b>, not even Tessh can copy it, and every sign-in needs ${u}'s face or fingerprint. It shows up as <code>ecdsa-sha2-nistp256</code>.</p>
-      <p>A <b>Synced key</b> is a regular Ed25519 or RSA key, end-to-end encrypted and synced between ${u}'s devices. A <b>Standard key</b> is one kept on a single device.</p>`,
+      <p>A <b>Synced key</b> is a regular Ed25519 or RSA key, end-to-end encrypted and synced between ${u}'s devices. A <b>Standard key</b> is one kept on a single device.</p>
+      <p>A <b>Security key</b> lives on a hardware token such as a YubiKey (FIDO2). Signing in with it needs the token plugged in and touched. It shows up as <code>sk-ssh-ed25519</code> or <code>sk-ecdsa-sha2-nistp256</code>.</p>`,
     )}
     ${q(
       "Why are there no device names?",
@@ -421,6 +430,7 @@ export function renderPage(d: PageData): string {
     count("device") ? `<span class="chip hw">${I.chip}${count("device")} Device</span>` : "",
     count("synced") ? `<span class="chip">${I.key}${count("synced")} Synced</span>` : "",
     count("standard") ? `<span class="chip">${I.key}${count("standard")} Standard</span>` : "",
+    count("security") ? `<span class="chip hw">${I.key}${count("security")} Security</span>` : "",
   ].join("");
   const oneLine = `curl -fsSL ${d.origin} >> ~/.ssh/authorized_keys`;
   const rc = d.revokedCount;

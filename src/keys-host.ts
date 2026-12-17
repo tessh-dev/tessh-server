@@ -76,9 +76,16 @@ const publicLine = (line: string, fp: string) => {
 };
 
 /** `kind` isn't signed, so it only picks between Synced and Standard: a Device key is always a P-256 key, and a
- *  P-256 key from Tessh is always a Device key. Pages from older apps have no kind: their standard keys synced. */
-const publicKind = (type: string, kind: KeyKind | undefined): KeyKind =>
-  type === "ecdsa-sha2-nistp256" ? "device" : kind === "standard" ? "standard" : "synced";
+ *  P-256 key from Tessh is always a Device key; an `sk-` key is always a Security key (a FIDO2 token's public half).
+ *  Pages from older apps have no kind: their standard keys synced. */
+export const publicKind = (type: string, kind: KeyKind | undefined): KeyKind =>
+  type === "ecdsa-sha2-nistp256"
+    ? "device"
+    : type.startsWith("sk-")
+      ? "security"
+      : kind === "standard"
+        ? "standard"
+        : "synced";
 
 /** Serve-time: keep only entries with a signed line of the same name, take the type and fingerprint from that line,
  *  and keep only public fields (no label or device, even from a page an older app signed). */

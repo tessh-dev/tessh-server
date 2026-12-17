@@ -1,7 +1,7 @@
 import { SELF, env } from "./harness.ts";
 import { describe, expect, it } from "vitest";
 import fx from "./fixtures/keypage.json" with { type: "json" };
-import { publicName } from "../src/keys-host.ts";
+import { publicKind, publicName } from "../src/keys-host.ts";
 import { call, registerBody } from "./helpers.ts";
 
 /** The fixture is a page signed the old way: comments are key labels, entries carry label and device. */
@@ -410,5 +410,21 @@ describe("keys host hardening", () => {
       expect(res.status, name).toBe(400);
       expect(((await res.json()) as any).error).toBe("invalid_request");
     }
+  });
+});
+
+describe("publicKind", () => {
+  it("takes Device and Security from the signed type, whatever kind says", () => {
+    expect(publicKind("ecdsa-sha2-nistp256", "synced")).toBe("device");
+    expect(publicKind("sk-ssh-ed25519@openssh.com", "standard")).toBe("security");
+    expect(publicKind("sk-ecdsa-sha2-nistp256@openssh.com", undefined)).toBe("security");
+    expect(publicKind("ssh-ed25519", "security")).toBe("synced");
+    expect(publicKind("ssh-ed25519", "standard")).toBe("standard");
+  });
+
+  it("an upload can't claim the security kind: apps send standard", async () => {
+    const token = await signerUser("sk1@x.com", "skuser");
+    const res = await call("PUT", "/v1/keypage", upload({ keys: [{ ...fx.keys[0], kind: "security" }] }), token);
+    expect(res.status).toBe(400);
   });
 });

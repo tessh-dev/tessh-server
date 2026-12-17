@@ -22,8 +22,10 @@ const NAME_RE = /^[A-Za-z0-9._@-]+$/;
 const invalid = (msg: string) => new HttpError("invalid_request", 400, msg);
 const enc = new TextEncoder();
 
-/** "device": made in a device's security chip. "synced": a standard key that syncs. "standard": one kept on one device. */
-export type KeyKind = "device" | "synced" | "standard";
+/** "device": made in a device's security chip. "synced": a standard key that syncs. "standard": one kept on one device.
+ *  "security": a hardware security key (FIDO2 `sk-` type) added to publish. Apps never send it: the page derives it
+ *  from the key type, so apps keep sending a kind every server accepts. */
+export type KeyKind = "device" | "synced" | "standard" | "security";
 const KINDS: readonly string[] = ["device", "synced", "standard"];
 
 /** One stored key entry. Never holds a device name or key label: older apps sent them, and they are dropped. */
