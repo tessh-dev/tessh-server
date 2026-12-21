@@ -56,7 +56,7 @@ function rig() {
       before(child.pid!);
       child.stdin.end(script());
     });
-  return { root, home, serve, pipe, pipeWithPid, runUpdater, updater, ak, keys };
+  return { root, home, serve, script, pipe, pipeWithPid, runUpdater, updater, ak, keys };
 }
 
 const base: Pair = fx;
@@ -238,6 +238,38 @@ describe.skipIf(!runnable)("install.sh", () => {
     expect(refusedDir.status).toBe(1);
     expect(refusedDir.stderr).toContain("is a symbolic link");
     for (const v of victims) expect(readFileSync(v, "utf8")).toBe("untouched\n");
+  });
+
+  it("skips an old ssh-keygen first on PATH for a newer one next to ssh (NetBSD base 8.0 + pkgsrc)", () => {
+    const r = rig();
+    r.serve(base);
+    const real = spawnSync("sh", ["-c", "command -v ssh-keygen"], { encoding: "utf8" }).stdout.trim();
+    const realSsh = spawnSync("sh", ["-c", "command -v ssh"], { encoding: "utf8" }).stdout.trim();
+    const old = join(r.root, "old");
+    const pkg = join(r.root, "pkg");
+    mkdirSync(old);
+    mkdirSync(pkg);
+    writeFileSync(
+      join(old, "ssh-keygen"),
+      '#!/bin/sh\necho "ssh-keygen: illegal option -- Y" >&2\necho "usage: ssh-keygen [-q] [-b bits]" >&2\nexit 1\n',
+      { mode: 0o755 },
+    );
+    symlinkSync(real, join(pkg, "ssh-keygen"));
+    symlinkSync(realSsh, join(pkg, "ssh"));
+    const run = (path: string, extra: Record<string, string> = {}) =>
+      spawnSync("sh", ["-s", "--", "--dry-run"], {
+        input: r.script(),
+        env: { PATH: path, HOME: r.home, ...extra },
+        encoding: "utf8",
+      });
+    const sys = process.env.PATH ?? "/usr/bin:/bin";
+    const ok = run(`${old}:${pkg}:${sys}`);
+    expect(ok.status, ok.stderr).toBe(0);
+    expect(ok.stderr).not.toContain("too old");
+
+    // TESSH_SSH_KEYGEN pointing at an old one still falls through to a working one.
+    const viaEnv = run(`${pkg}:${sys}`, { TESSH_SSH_KEYGEN: join(old, "ssh-keygen") });
+    expect(viaEnv.status, viaEnv.stderr).toBe(0);
   });
 
   it("the script parses under sh -n", () => {

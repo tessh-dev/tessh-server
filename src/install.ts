@@ -75,7 +75,6 @@ else
 fi
 printf '%s\\n' "$SIGNER" | grep -Eq '^ssh-ed25519 [A-Za-z0-9+/]+={0,2}$' || die "the signing key is not an ssh-ed25519 public key, nothing changed"
 
-command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen not found"
 tmp=$(mktemp -d 2>/dev/null || mktemp -d -t tessh) || die "could not create a temp dir"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
@@ -90,18 +89,29 @@ get revoked revoked
 get revoked.sig revoked.sig
 
 # 1. Signature (ssh-keygen -Y, OpenSSH 8.1+). There is no fallback: an unchecked list is never installed.
+#    The first ssh-keygen on PATH can be an old base-system one (NetBSD 9 ships OpenSSH 8.0 in /usr/bin)
+#    while a newer OpenSSH sits elsewhere (pkgsrc, Homebrew, /usr/local), so try those before giving up.
+#    TESSH_SSH_KEYGEN names one to try first.
 printf '%s namespaces="%s" %s\\n' "$IDENTITY" "$NAMESPACE" "$SIGNER" > "$tmp/signers"
-for f in keys revoked; do
-  if out=$(ssh-keygen -Y verify -f "$tmp/signers" -I "$IDENTITY" -n "$NAMESPACE" -s "$tmp/$f.sig" < "$tmp/$f" 2>&1); then
-    :
-  else
-    case "$out" in
-      *"illegal option"*|*"unknown option"*|*"usage:"*|*"Usage:"*)
-        die "this ssh-keygen is too old to check signatures (needs OpenSSH 8.1+), nothing changed" ;;
-      *) die "signature check failed for $f, nothing changed: $out" ;;
-    esac
-  fi
+verify() { "$1" -Y verify -f "$tmp/signers" -I "$IDENTITY" -n "$NAMESPACE" -s "$tmp/$2.sig" < "$tmp/$2" 2>&1; }
+no_y() { case "$1" in *"option -- Y"*|*"option -- 'Y'"*|*"option -Y"*) return 0 ;; esac; return 1; }
+SSH_DIR=$(command -v ssh 2>/dev/null || true)
+case "$SSH_DIR" in /*) SSH_DIR=$(dirname "$SSH_DIR") ;; *) SSH_DIR='' ;; esac
+KEYGEN=''
+OLD=''
+for k in "\${TESSH_SSH_KEYGEN:-}" "$(command -v ssh-keygen 2>/dev/null || true)" "\${SSH_DIR:+$SSH_DIR/ssh-keygen}" \\
+  /usr/pkg/bin/ssh-keygen /usr/local/bin/ssh-keygen /opt/local/bin/ssh-keygen /opt/homebrew/bin/ssh-keygen; do
+  [ -n "$k" ] && [ -f "$k" ] && [ -x "$k" ] || continue
+  case " $OLD " in *" $k "*) continue ;; esac
+  if out=$(verify "$k" keys); then KEYGEN="$k"; break; fi
+  if no_y "$out"; then OLD="\${OLD:+$OLD }$k"; continue; fi
+  die "signature check failed for keys, nothing changed: $out"
 done
+if [ -z "$KEYGEN" ]; then
+  [ -n "$OLD" ] || die "ssh-keygen not found"
+  die "ssh-keygen is too old to check signatures (needs OpenSSH 8.1+; tried $OLD), nothing changed. Install a newer OpenSSH, or set TESSH_SSH_KEYGEN to its ssh-keygen."
+fi
+out=$(verify "$KEYGEN" revoked) || die "signature check failed for revoked, nothing changed: $out"
 
 # 2. Version: both signed lists start with "# tessh-keys seq=<n> updated=<date>". Refuse lists older than
 #    the last ones installed here, so a replayed old list can't bring back a revoked key. At the same version
